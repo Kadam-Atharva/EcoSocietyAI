@@ -152,6 +152,26 @@ export interface CreateVendorServiceRequest {
 }
 
 // ==========================================
+// 10. Builder Profiles (/api/builder-profiles)
+// ==========================================
+export interface BuilderProfile {
+  builderId: number;
+  user: User;
+  companyName: string;
+  reraRegistrationNumber?: string;
+  corporateAddress?: string;
+  isVerified?: boolean;
+}
+
+export interface CreateBuilderProfileRequest {
+  user: { userId: number };
+  companyName: string;
+  reraRegistrationNumber?: string;
+  corporateAddress?: string;
+  isVerified?: boolean;
+}
+
+// ==========================================
 // Authentication & Session Types
 // ==========================================
 export interface AuthUser {
@@ -159,7 +179,7 @@ export interface AuthUser {
   fullName: string;
   email: string;
   phoneNumber?: string;
-  roleName: "ROLE_ADMIN" | "ROLE_RESIDENT" | "ROLE_VENDOR" | "ROLE_AUDITOR" | string;
+  roleName: "ROLE_ADMIN" | "SOCIETY_ADMIN" | "ROLE_RESIDENT" | "ROLE_VENDOR" | "ROLE_BUILDER" | "ROLE_AUDITOR" | string;
   roleId?: number;
   societyId?: number;
   societyName?: string;
@@ -180,12 +200,14 @@ export interface RegisterRequest {
   email: string;
   password?: string;
   phoneNumber?: string;
-  roleName: "ROLE_ADMIN" | "ROLE_RESIDENT" | "ROLE_VENDOR" | "ROLE_AUDITOR";
+  roleName: "ROLE_ADMIN" | "SOCIETY_ADMIN" | "ROLE_RESIDENT" | "ROLE_VENDOR" | "ROLE_BUILDER" | "ROLE_AUDITOR";
   societyName?: string;
   societyId?: number;
   flatNumber?: string;
   companyName?: string;
   gstNumber?: string;
+  reraRegistrationNumber?: string;
+  corporateAddress?: string;
 }
 
 export interface ApiError {
@@ -193,3 +215,4 @@ export interface ApiError {
   status?: number;
   details?: unknown;
 }
+

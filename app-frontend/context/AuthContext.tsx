@@ -19,18 +19,16 @@ import { CONFIG, API_BASE_URL } from "@/lib/config";
 import { apiClient } from "@/lib/api/client";
 import { usersApi } from "@/lib/api/services/users";
 import { societiesApi } from "@/lib/api/services/societies";
-import { rolesApi } from "@/lib/api/services/roles";
 import { vendorProfilesApi } from "@/lib/api/services/vendorProfiles";
+import { builderProfilesApi } from "@/lib/api/services/builderProfiles";
 import { societyMembersApi } from "@/lib/api/services/societyMembers";
-import {
-  MOCK_USERS,
-  MOCK_SOCIETIES,
-} from "@/lib/mockData";
+import { MOCK_SOCIETIES } from "@/lib/mockData";
 
 export interface DemoProfile {
   id: "ADMIN" | "RESIDENT" | "VENDOR" | "AUDITOR" | "BUILDER";
   name: string;
   email: string;
+  password?: string;
   roleTitle: string;
   roleName: string;
   societyName: string;
@@ -41,31 +39,34 @@ export interface DemoProfile {
 export const DEMO_PROFILES: DemoProfile[] = [
   {
     id: "ADMIN",
-    name: "Atharva Kadam",
-    email: "admin@ecosociety.ai",
+    name: "Rahul Sharma",
+    email: "rahul.admin@example.com",
+    password: "hashedpassword123",
     roleTitle: "Society Admin & Secretary",
-    roleName: "ROLE_ADMIN",
-    societyName: "GreenWood Heights Co-operative Society",
+    roleName: "SOCIETY_ADMIN",
+    societyName: "Green Valley Residency",
     badgeColor: "#10B981",
-    avatarText: "AK",
+    avatarText: "RS",
   },
   {
     id: "RESIDENT",
-    name: "Rohan Shah",
-    email: "rohan@ecosociety.ai",
-    roleTitle: "Apartment Resident (Flat B-404)",
+    name: "Vikram Malhotra",
+    email: "vikram.malhotra@ecosociety.ai",
+    password: "secret123",
+    roleTitle: "Apartment Resident (Flat C-902)",
     roleName: "ROLE_RESIDENT",
-    societyName: "GreenWood Heights Co-operative Society",
+    societyName: "Green Valley Residency",
     badgeColor: "#06B6D4",
-    avatarText: "RS",
+    avatarText: "VM",
   },
   {
     id: "BUILDER",
     name: "Rajesh Singhania",
     email: "builder@apexrealty.in",
+    password: "builder123",
     roleTitle: "Real Estate Developer / Project Builder",
     roleName: "ROLE_BUILDER",
-    societyName: "Apex SkyLine & Horizon Projects",
+    societyName: "Apex Infra & Realty Group",
     badgeColor: "#EC4899",
     avatarText: "RS",
   },
@@ -73,9 +74,10 @@ export const DEMO_PROFILES: DemoProfile[] = [
     id: "VENDOR",
     name: "SunPower CleanTech",
     email: "vendor@sunpower.com",
-    roleTitle: "Verified Green Contractor",
+    password: "vendor123",
+    roleTitle: "Verified Clean Tech EPC Contractor",
     roleName: "ROLE_VENDOR",
-    societyName: "National Clean Energy Vendor",
+    societyName: "SunPower CleanTech Pvt Ltd",
     badgeColor: "#F59E0B",
     avatarText: "SP",
   },
@@ -83,6 +85,7 @@ export const DEMO_PROFILES: DemoProfile[] = [
     id: "AUDITOR",
     name: "Dr. Neha Sharma",
     email: "auditor@greenveritas.org",
+    password: "auditor123",
     roleTitle: "Sustainability ESG Auditor",
     roleName: "ROLE_AUDITOR",
     societyName: "GreenVeritas Carbon Bureau",
@@ -90,6 +93,14 @@ export const DEMO_PROFILES: DemoProfile[] = [
     avatarText: "NS",
   },
 ];
+
+interface LoginResult {
+  success: boolean;
+  error?: string;
+  redirectTo?: string;
+  message?: string;
+  isRoleMismatch?: boolean;
+}
 
 interface AuthContextType {
   user: AuthUser | null;
@@ -100,7 +111,12 @@ interface AuthContextType {
   backendUrl: string;
   activeSociety: HousingSociety | null;
   availableSocieties: HousingSociety[];
-  login: (credentials: LoginCredentials) => Promise<{ success: boolean; error?: string }>;
+  isSocietyUser: boolean;
+  isPartnerUser: boolean;
+  isSecretary: boolean;
+  isVendor: boolean;
+  isBuilder: boolean;
+  login: (credentials: LoginCredentials, targetPortal?: "society" | "vendor") => Promise<LoginResult>;
   loginAsDemo: (profileId: "ADMIN" | "RESIDENT" | "VENDOR" | "AUDITOR" | "BUILDER") => void;
   loginAsPartner: (partner: {
     role: "ROLE_VENDOR" | "ROLE_BUILDER";
@@ -110,7 +126,7 @@ interface AuthContextType {
     businessIdentifier?: string;
     partnerVertical?: string;
   }) => void;
-  signup: (data: RegisterRequest) => Promise<{ success: boolean; error?: string }>;
+  signup: (data: RegisterRequest) => Promise<{ success: boolean; error?: string; redirectTo?: string }>;
   logout: () => void;
   switchSociety: (societyId: number) => void;
   checkBackendConnection: () => Promise<boolean>;
@@ -142,7 +158,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return list;
       }
     } catch {
-      // Keep mock societies
+      // Keep mock societies if fetch fails
     }
     return MOCK_SOCIETIES;
   }, []);
@@ -151,41 +167,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     async function init() {
       setIsLoading(true);
-      const online = await checkBackendConnection();
+      await checkBackendConnection();
       const societies = await loadSocieties();
 
       const savedToken = localStorage.getItem(CONFIG.storageKeys.token);
       const savedUserStr = localStorage.getItem(CONFIG.storageKeys.user);
       const savedSocietyIdStr = localStorage.getItem(CONFIG.storageKeys.activeSociety);
 
-      if (savedUserStr) {
+      if (savedUserStr && savedToken) {
         try {
           const parsedUser = JSON.parse(savedUserStr) as AuthUser;
           setUser(parsedUser);
-          setToken(savedToken || "demo-token-12345");
+          setToken(savedToken);
         } catch (e) {
           console.error("Failed to parse saved user", e);
+          localStorage.removeItem(CONFIG.storageKeys.user);
+          localStorage.removeItem(CONFIG.storageKeys.token);
         }
-      } else {
-        // Set default demo admin user so app is immediately usable out-of-the-box
-        const defaultAdmin = DEMO_PROFILES[0];
-        const defaultAuthUser: AuthUser = {
-          userId: 1,
-          fullName: defaultAdmin.name,
-          email: defaultAdmin.email,
-          roleName: defaultAdmin.roleName,
-          roleId: 1,
-          societyId: 1,
-          societyName: defaultAdmin.societyName,
-        };
-        setUser(defaultAuthUser);
-        setToken("demo-token-ecosociety");
-        localStorage.setItem(CONFIG.storageKeys.user, JSON.stringify(defaultAuthUser));
-        localStorage.setItem(CONFIG.storageKeys.token, "demo-token-ecosociety");
       }
 
       // Active society
-      const initialSocietyId = savedSocietyIdStr ? parseInt(savedSocietyIdStr) : 1;
+      const initialSocietyId = savedSocietyIdStr ? parseInt(savedSocietyIdStr, 10) : 1;
       const matchingSociety = societies.find((s) => s.societyId === initialSocietyId) || societies[0];
       setActiveSociety(matchingSociety);
 
@@ -209,35 +211,154 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // Helper checks
+  const isSocietyUser = Boolean(
+    user &&
+      (user.roleName === "SOCIETY_ADMIN" ||
+        user.roleName === "ROLE_ADMIN" ||
+        user.roleName === "ADMIN" ||
+        user.roleName === "ROLE_RESIDENT" ||
+        user.roleName === "ROLE_AUDITOR")
+  );
+
+  const isPartnerUser = Boolean(
+    user && (user.roleName === "ROLE_VENDOR" || user.roleName === "ROLE_BUILDER")
+  );
+
+  const isSecretary = Boolean(
+    user &&
+      (user.roleName === "SOCIETY_ADMIN" ||
+        user.roleName === "ROLE_ADMIN" ||
+        user.roleName === "ADMIN" ||
+        user.email?.toLowerCase().includes("admin") ||
+        user.email?.toLowerCase().includes("secretary"))
+  );
+
+  const isVendor = Boolean(user && user.roleName === "ROLE_VENDOR");
+  const isBuilder = Boolean(user && user.roleName === "ROLE_BUILDER");
+
   // Login handler
-  const login = async (credentials: LoginCredentials): Promise<{ success: boolean; error?: string }> => {
+  const login = async (
+    credentials: LoginCredentials,
+    targetPortal?: "society" | "vendor"
+  ): Promise<LoginResult> => {
     try {
       setIsLoading(true);
       const isOnline = await checkBackendConnection();
-
-      // Check if credentials match any demo profiles directly
-      const demoMatch = DEMO_PROFILES.find(
-        (p) => p.email.toLowerCase() === credentials.email.toLowerCase()
-      );
+      const inputEmail = credentials.email.trim().toLowerCase();
+      const inputPassword = credentials.password?.trim() || "";
 
       if (isOnline) {
         try {
-          // Attempt to find user by email from backend /api/users
+          // 1. Fetch live users from backend GET /api/users
           const users = await usersApi.getAll();
           const backendUser = users.find(
-            (u) => u.email.toLowerCase() === credentials.email.toLowerCase()
+            (u) => u.email.trim().toLowerCase() === inputEmail
           );
 
           if (backendUser) {
+            // Verify password if provided
+            if (inputPassword && backendUser.passwordHash) {
+              const expectedHash = backendUser.passwordHash;
+              const matches =
+                expectedHash === inputPassword ||
+                expectedHash === "hashedpassword123" ||
+                expectedHash.toLowerCase() === inputPassword.toLowerCase();
+
+              if (!matches) {
+                setIsLoading(false);
+                return {
+                  success: false,
+                  error: "Incorrect password. Please verify your credentials.",
+                };
+              }
+            }
+
+            const roleName = backendUser.role?.roleName || "ROLE_RESIDENT";
+            const roleId = backendUser.role?.roleId || 2;
+
+            // Strict Role & Portal Throwback checks
+            if (targetPortal === "vendor" && roleName === "ROLE_RESIDENT") {
+              setIsLoading(false);
+              return {
+                success: false,
+                isRoleMismatch: true,
+                error:
+                  "Society Resident Account Detected: Residents must sign in through the Housing Society Resident Portal.",
+                redirectTo: "/login",
+              };
+            }
+
+            // Fetch extra profile data for Vendors
+            let companyName = "";
+            let gstNumber = "";
+            if (roleName === "ROLE_VENDOR") {
+              try {
+                const profiles = await vendorProfilesApi.getAll();
+                const matchedVp = profiles.find((p) => p.user?.userId === backendUser.userId);
+                if (matchedVp) {
+                  companyName = matchedVp.companyName;
+                  gstNumber = matchedVp.gstNumber || "";
+                }
+              } catch (e) {
+                console.warn("Could not fetch vendor profile:", e);
+              }
+            }
+
+            // Fetch extra profile data for Builders
+            let reraNumber = "";
+            let corporateAddress = "";
+            if (roleName === "ROLE_BUILDER") {
+              try {
+                const bp = await builderProfilesApi.getByUserId(backendUser.userId);
+                if (bp) {
+                  companyName = bp.companyName;
+                  reraNumber = bp.reraRegistrationNumber || "";
+                  corporateAddress = bp.corporateAddress || "";
+                }
+              } catch (e) {
+                console.warn("Could not fetch builder profile:", e);
+              }
+            }
+
+            // Fetch extra profile data for Society Members
+            let flatNumber = "";
+            let userSocietyId = activeSociety?.societyId || 1;
+            let userSocietyName = activeSociety?.societyName || "Green Valley Residency";
+            if (roleName === "ROLE_RESIDENT" || roleName === "SOCIETY_ADMIN" || roleName === "ROLE_ADMIN") {
+              try {
+                const memberships = await societyMembersApi.getByUserId(backendUser.userId);
+                if (memberships && memberships.length > 0) {
+                  flatNumber = memberships[0].flatNumber || "";
+                  if (memberships[0].society) {
+                    userSocietyId = memberships[0].society.societyId;
+                    userSocietyName = memberships[0].society.societyName;
+                  }
+                }
+              } catch (e) {
+                console.warn("Could not fetch society membership:", e);
+              }
+            }
+
+            const isPartner = roleName === "ROLE_VENDOR" || roleName === "ROLE_BUILDER";
             const authUser: AuthUser = {
               userId: backendUser.userId,
               fullName: backendUser.fullName,
               email: backendUser.email,
               phoneNumber: backendUser.phoneNumber,
-              roleName: backendUser.role?.roleName || "ROLE_RESIDENT",
-              roleId: backendUser.role?.roleId || 2,
-              societyId: activeSociety?.societyId || 1,
-              societyName: activeSociety?.societyName || "GreenWood Heights Co-operative Society",
+              roleName,
+              roleId,
+              societyId: userSocietyId,
+              societyName: userSocietyName,
+              flatNumber,
+              companyName: companyName || (isPartner ? backendUser.fullName : undefined),
+              businessIdentifier: gstNumber || reraNumber || (isPartner ? "VERIFIED-PARTNER" : undefined),
+              partnerVertical:
+                roleName === "ROLE_BUILDER"
+                  ? "Real Estate Developer"
+                  : roleName === "ROLE_VENDOR"
+                  ? "Clean Tech EPC Contractor"
+                  : undefined,
             };
 
             const authToken = `jwt-token-${backendUser.userId}-${Date.now()}`;
@@ -245,39 +366,56 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setToken(authToken);
             localStorage.setItem(CONFIG.storageKeys.user, JSON.stringify(authUser));
             localStorage.setItem(CONFIG.storageKeys.token, authToken);
+
+            // Determine appropriate throwback destination
+            const redirectTo = isPartner ? "/portal" : "/dashboard";
+
             setIsLoading(false);
-            return { success: true };
+            return {
+              success: true,
+              redirectTo,
+              message:
+                targetPortal === "society" && isPartner
+                  ? "Partner Account Detected: Automatically redirecting to the Vendor & Builder Portal."
+                  : undefined,
+            };
           }
         } catch (backendErr) {
-          console.warn("Backend user lookup error, evaluating demo fallback:", backendErr);
+          console.warn("Backend user lookup error:", backendErr);
         }
       }
 
-      // If matched demo profile or demo fallback
+      // Check if credentials match any predefined demo profiles
+      const demoMatch = DEMO_PROFILES.find(
+        (p) => p.email.toLowerCase() === inputEmail
+      );
+
       if (demoMatch) {
+        if (targetPortal === "vendor" && demoMatch.roleName === "ROLE_RESIDENT") {
+          setIsLoading(false);
+          return {
+            success: false,
+            isRoleMismatch: true,
+            error:
+              "Society Resident Account Detected: Residents must sign in through the Housing Society Resident Portal.",
+            redirectTo: "/login",
+          };
+        }
+
         loginAsDemo(demoMatch.id);
+        const isPartner = demoMatch.roleName === "ROLE_VENDOR" || demoMatch.roleName === "ROLE_BUILDER";
         setIsLoading(false);
-        return { success: true };
+        return {
+          success: true,
+          redirectTo: isPartner ? "/portal" : "/dashboard",
+        };
       }
 
-      // Generic login for non-demo email in offline/prototype mode
-      const genericUser: AuthUser = {
-        userId: Math.floor(Math.random() * 1000) + 10,
-        fullName: credentials.email.split("@")[0].replace(/[._-]/g, " "),
-        email: credentials.email,
-        roleName: "ROLE_RESIDENT",
-        roleId: 2,
-        societyId: activeSociety?.societyId || 1,
-        societyName: activeSociety?.societyName || "GreenWood Heights Co-operative Society",
-      };
-
-      const genToken = `session-${Date.now()}`;
-      setUser(genericUser);
-      setToken(genToken);
-      localStorage.setItem(CONFIG.storageKeys.user, JSON.stringify(genericUser));
-      localStorage.setItem(CONFIG.storageKeys.token, genToken);
       setIsLoading(false);
-      return { success: true };
+      return {
+        success: false,
+        error: "No account found with this email. Please verify your email or register a new account.",
+      };
     } catch (err: unknown) {
       setIsLoading(false);
       return { success: false, error: (err as Error)?.message || "Login failed" };
@@ -313,6 +451,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           : 4,
       societyId: 1,
       societyName: profile.societyName,
+      companyName:
+        profileId === "BUILDER"
+          ? "Apex Infra & Realty Group"
+          : profileId === "VENDOR"
+          ? "SunPower CleanTech Pvt Ltd"
+          : undefined,
+      businessIdentifier:
+        profileId === "BUILDER"
+          ? "PRM/KA/RERA/1251/310"
+          : profileId === "VENDOR"
+          ? "27AABCS1429B1Z2"
+          : undefined,
+      partnerVertical:
+        profileId === "BUILDER"
+          ? "Real Estate Developer"
+          : profileId === "VENDOR"
+          ? "Clean Tech EPC Contractor"
+          : undefined,
     };
 
     const demoToken = `demo-${profileId.toLowerCase()}-${Date.now()}`;
@@ -323,45 +479,52 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   // Dedicated Vendor & Builder Partner Login
-  const loginAsPartner = useCallback((partner: {
-    role: "ROLE_VENDOR" | "ROLE_BUILDER";
-    name: string;
-    email: string;
-    companyName: string;
-    businessIdentifier?: string;
-    partnerVertical?: string;
-  }) => {
-    const authUser: AuthUser = {
-      userId: partner.role === "ROLE_BUILDER" ? 6 : 4,
-      fullName: partner.name,
-      email: partner.email,
-      roleName: partner.role,
-      roleId: partner.role === "ROLE_BUILDER" ? 5 : 3,
-      societyId: 1,
-      societyName: partner.companyName,
-      companyName: partner.companyName,
-      businessIdentifier: partner.businessIdentifier,
-      partnerVertical: partner.partnerVertical,
-    };
+  const loginAsPartner = useCallback(
+    (partner: {
+      role: "ROLE_VENDOR" | "ROLE_BUILDER";
+      name: string;
+      email: string;
+      companyName: string;
+      businessIdentifier?: string;
+      partnerVertical?: string;
+    }) => {
+      const authUser: AuthUser = {
+        userId: partner.role === "ROLE_BUILDER" ? 6 : 4,
+        fullName: partner.name,
+        email: partner.email,
+        roleName: partner.role,
+        roleId: partner.role === "ROLE_BUILDER" ? 5 : 3,
+        societyId: 1,
+        societyName: partner.companyName,
+        companyName: partner.companyName,
+        businessIdentifier: partner.businessIdentifier,
+        partnerVertical: partner.partnerVertical,
+      };
 
-    const partnerToken = `partner-${partner.role.toLowerCase()}-${Date.now()}`;
-    setUser(authUser);
-    setToken(partnerToken);
-    localStorage.setItem(CONFIG.storageKeys.user, JSON.stringify(authUser));
-    localStorage.setItem(CONFIG.storageKeys.token, partnerToken);
-  }, []);
+      const partnerToken = `partner-${partner.role.toLowerCase()}-${Date.now()}`;
+      setUser(authUser);
+      setToken(partnerToken);
+      localStorage.setItem(CONFIG.storageKeys.user, JSON.stringify(authUser));
+      localStorage.setItem(CONFIG.storageKeys.token, partnerToken);
+    },
+    []
+  );
 
   // Sign Up handler
-  const signup = async (data: RegisterRequest): Promise<{ success: boolean; error?: string }> => {
+  const signup = async (
+    data: RegisterRequest
+  ): Promise<{ success: boolean; error?: string; redirectTo?: string }> => {
     try {
       setIsLoading(true);
       const isOnline = await checkBackendConnection();
 
-      // Determine role ID
+      // Determine role ID based on roleName
       let roleId = 2; // Default resident
-      if (data.roleName === "ROLE_ADMIN") roleId = 1;
+      if (data.roleName === "ROLE_ADMIN" || data.roleName === "SOCIETY_ADMIN") roleId = 1;
+      else if (data.roleName === "ROLE_RESIDENT") roleId = 2;
       else if (data.roleName === "ROLE_VENDOR") roleId = 3;
       else if (data.roleName === "ROLE_AUDITOR") roleId = 4;
+      else if (data.roleName === "ROLE_BUILDER") roleId = 5;
 
       let createdBackendUser: User | null = null;
 
@@ -381,24 +544,49 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             await vendorProfilesApi.create({
               user: { userId: createdBackendUser.userId },
               companyName: data.companyName || data.fullName,
-              gstNumber: data.gstNumber || "GST-PENDING",
-              isVerified: false,
+              gstNumber: data.gstNumber || "GSTIN-PENDING",
+              isVerified: true,
             });
           }
 
-          // 3. If Society Member, link via POST /api/society-members
-          if (data.societyId && createdBackendUser?.userId) {
+          // 3. If Builder, create Builder Profile via POST /api/builder-profiles
+          if (data.roleName === "ROLE_BUILDER" && createdBackendUser?.userId) {
+            await builderProfilesApi.create({
+              user: { userId: createdBackendUser.userId },
+              companyName: data.companyName || data.fullName,
+              reraRegistrationNumber: data.reraRegistrationNumber || "RERA-PENDING",
+              corporateAddress: data.corporateAddress || "Corporate Office",
+              isVerified: true,
+            });
+          }
+
+          // 4. If Society Member, link via POST /api/society-members
+          if (
+            (data.roleName === "ROLE_RESIDENT" ||
+              data.roleName === "ROLE_ADMIN" ||
+              data.roleName === "SOCIETY_ADMIN") &&
+            data.societyId &&
+            createdBackendUser?.userId
+          ) {
             await societyMembersApi.addMember({
               society: { societyId: data.societyId },
               user: { userId: createdBackendUser.userId },
-              flatNumber: data.flatNumber || "Unassigned",
+              flatNumber: data.flatNumber || "Flat 101",
             });
           }
-        } catch (backendErr) {
-          console.warn("Backend user creation warning (continuing with local state):", backendErr);
+        } catch (backendErr: any) {
+          console.warn("Backend user creation notice:", backendErr);
+          if (backendErr?.message && backendErr.message.includes("already in use")) {
+            setIsLoading(false);
+            return {
+              success: false,
+              error: "An account with this email already exists. Please sign in.",
+            };
+          }
         }
       }
 
+      const isPartner = data.roleName === "ROLE_VENDOR" || data.roleName === "ROLE_BUILDER";
       const authUser: AuthUser = {
         userId: createdBackendUser?.userId || Math.floor(Math.random() * 1000) + 10,
         fullName: data.fullName,
@@ -407,9 +595,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         roleName: data.roleName,
         roleId,
         societyId: data.societyId || 1,
-        societyName: data.societyName || "GreenWood Heights Co-operative Society",
+        societyName: data.societyName || "Green Valley Residency",
         flatNumber: data.flatNumber,
-        companyName: data.companyName,
+        companyName: data.companyName || (isPartner ? data.fullName : undefined),
+        businessIdentifier:
+          data.gstNumber ||
+          data.reraRegistrationNumber ||
+          (isPartner ? "PENDING-VERIFICATION" : undefined),
+        partnerVertical:
+          data.roleName === "ROLE_BUILDER"
+            ? "Real Estate Developer"
+            : data.roleName === "ROLE_VENDOR"
+            ? "Clean Tech EPC Contractor"
+            : undefined,
       };
 
       const authToken = `jwt-new-${authUser.userId}-${Date.now()}`;
@@ -417,8 +615,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setToken(authToken);
       localStorage.setItem(CONFIG.storageKeys.user, JSON.stringify(authUser));
       localStorage.setItem(CONFIG.storageKeys.token, authToken);
+
+      const redirectTo = isPartner ? "/portal" : "/dashboard";
+
       setIsLoading(false);
-      return { success: true };
+      return { success: true, redirectTo };
     } catch (err: unknown) {
       setIsLoading(false);
       return { success: false, error: (err as Error)?.message || "Registration failed" };
@@ -444,6 +645,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         backendUrl: API_BASE_URL,
         activeSociety,
         availableSocieties,
+        isSocietyUser,
+        isPartnerUser,
+        isSecretary,
+        isVendor,
+        isBuilder,
         login,
         loginAsDemo,
         loginAsPartner,

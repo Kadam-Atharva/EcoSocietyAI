@@ -14,6 +14,7 @@ export { societyMembersApi } from "./services/societyMembers";
 export { utilityTypesApi } from "./services/utilityTypes";
 export { utilityLogsApi } from "./services/utilityLogs";
 export { aiAdvisorApi } from "./services/aiAdvisor";
+export { builderProfilesApi } from "./services/builderProfiles";
 export type { SocietyAIContext, AIAdvisorResponse } from "./services/aiAdvisor";
 
 export * from "@/types/api";

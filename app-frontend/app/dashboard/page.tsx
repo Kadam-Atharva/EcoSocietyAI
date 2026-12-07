@@ -246,6 +246,8 @@ export default function Dashboard() {
   const router = useRouter();
   const {
     user,
+    isAuthenticated,
+    isLoading: authLoading,
     logout,
     activeSociety,
     availableSocieties,
@@ -300,10 +302,19 @@ export default function Dashboard() {
   const totalRoof = activeSociety?.availableRoofAreaSqft ? Number(activeSociety.availableRoofAreaSqft) : 15000;
   const totalGround = activeSociety?.availableGroundAreaSqft ? Number(activeSociety.availableGroundAreaSqft) : 8000;
 
-  const [solarArea, setSolarArea] = useState(Math.round(totalRoof * 0.43));
-  const [gardensArea, setGardensArea] = useState(Math.round(totalRoof * 0.2));
-  const [rainwaterArea, setRainwaterArea] = useState(Math.round(totalGround * 0.3));
+  // Active Optimization Scenario Preset
+  const [activeScenario, setActiveScenario] = useState<"balanced" | "solar" | "water" | "custom">("balanced");
+
+  // Rooftop Sub-Zones
+  const [solarArea, setSolarArea] = useState(Math.round(totalRoof * 0.45));
+  const [batteryRoomArea, setBatteryRoomArea] = useState(Math.round(totalRoof * 0.10));
+  const [gardensArea, setGardensArea] = useState(Math.round(totalRoof * 0.20));
+
+  // Ground Sub-Zones
+  const [rainwaterArea, setRainwaterArea] = useState(Math.round(totalGround * 0.30));
+  const [evChargingArea, setEvChargingArea] = useState(Math.round(totalGround * 0.25));
   const [compostArea, setCompostArea] = useState(Math.round(totalGround * 0.15));
+  const [miyawakiArea, setMiyawakiArea] = useState(Math.round(totalGround * 0.15));
 
   // Modals state
   const [logBillModalOpen, setLogBillModalOpen] = useState(false);
@@ -893,50 +904,164 @@ export default function Dashboard() {
       .reduce((sum, l) => sum + l.value, 0);
   };
 
-  // Space allocation calculations (Secretary only)
+  // Space allocation preset logic
+  const applyScenarioPreset = (scenario: "balanced" | "solar" | "water") => {
+    if (!isSecretary) {
+      addToast("Space allocation is locked. Only the Society Secretary can apply presets.", "info");
+      return;
+    }
+    setActiveScenario(scenario);
+    if (scenario === "balanced") {
+      setSolarArea(Math.round(totalRoof * 0.50));
+      setBatteryRoomArea(Math.round(totalRoof * 0.10));
+      setGardensArea(Math.round(totalRoof * 0.25));
+      setRainwaterArea(Math.round(totalGround * 0.35));
+      setCompostArea(Math.round(totalGround * 0.15));
+      setEvChargingArea(Math.round(totalGround * 0.25));
+      setMiyawakiArea(Math.round(totalGround * 0.15));
+      addToast("Applied 'Balanced ESG Gold Star' allocation preset!", "success");
+    } else if (scenario === "solar") {
+      setSolarArea(Math.round(totalRoof * 0.70));
+      setBatteryRoomArea(Math.round(totalRoof * 0.15));
+      setGardensArea(Math.round(totalRoof * 0.05));
+      setRainwaterArea(Math.round(totalGround * 0.20));
+      setCompostArea(Math.round(totalGround * 0.10));
+      setEvChargingArea(Math.round(totalGround * 0.40));
+      setMiyawakiArea(Math.round(totalGround * 0.10));
+      addToast("Applied 'Max Solar Net-Zero' allocation preset!", "success");
+    } else if (scenario === "water") {
+      setSolarArea(Math.round(totalRoof * 0.35));
+      setBatteryRoomArea(Math.round(totalRoof * 0.05));
+      setGardensArea(Math.round(totalRoof * 0.45));
+      setRainwaterArea(Math.round(totalGround * 0.50));
+      setCompostArea(Math.round(totalGround * 0.15));
+      setEvChargingArea(Math.round(totalGround * 0.10));
+      setMiyawakiArea(Math.round(totalGround * 0.20));
+      addToast("Applied 'Water Conservation & Biodiversity Hub' preset!", "success");
+    }
+  };
+
+  // Rooftop Sub-Zone Handlers (Secretary only)
   const handleSolarChange = (val: number) => {
     if (!isSecretary) {
       addToast("Space allocation is locked. Only the Society Secretary can modify areas.", "info");
       return;
     }
-    if (val + gardensArea <= totalRoof) {
-      setSolarArea(val);
+    setActiveScenario("custom");
+    const clamped = Math.min(Math.max(0, val), totalRoof);
+    const otherUsed = batteryRoomArea + gardensArea;
+    if (clamped + otherUsed <= totalRoof) {
+      setSolarArea(clamped);
     } else {
-      setSolarArea(val);
-      setGardensArea(Math.max(0, totalRoof - val));
+      const remainingForOther = Math.max(0, totalRoof - clamped);
+      const ratio = otherUsed > 0 ? remainingForOther / otherUsed : 0;
+      setBatteryRoomArea(Math.round(batteryRoomArea * ratio));
+      setGardensArea(Math.round(gardensArea * ratio));
+      setSolarArea(clamped);
+    }
+  };
+
+  const handleBatteryRoomChange = (val: number) => {
+    if (!isSecretary) return;
+    setActiveScenario("custom");
+    const clamped = Math.min(Math.max(0, val), totalRoof);
+    const otherUsed = solarArea + gardensArea;
+    if (clamped + otherUsed <= totalRoof) {
+      setBatteryRoomArea(clamped);
+    } else {
+      const remainingForOther = Math.max(0, totalRoof - clamped);
+      const ratio = otherUsed > 0 ? remainingForOther / otherUsed : 0;
+      setSolarArea(Math.round(solarArea * ratio));
+      setGardensArea(Math.round(gardensArea * ratio));
+      setBatteryRoomArea(clamped);
     }
   };
 
   const handleGardensChange = (val: number) => {
     if (!isSecretary) return;
-    if (val + solarArea <= totalRoof) {
-      setGardensArea(val);
+    setActiveScenario("custom");
+    const clamped = Math.min(Math.max(0, val), totalRoof);
+    const otherUsed = solarArea + batteryRoomArea;
+    if (clamped + otherUsed <= totalRoof) {
+      setGardensArea(clamped);
     } else {
-      setGardensArea(val);
-      setSolarArea(Math.max(0, totalRoof - val));
+      const remainingForOther = Math.max(0, totalRoof - clamped);
+      const ratio = otherUsed > 0 ? remainingForOther / otherUsed : 0;
+      setSolarArea(Math.round(solarArea * ratio));
+      setBatteryRoomArea(Math.round(batteryRoomArea * ratio));
+      setGardensArea(clamped);
     }
   };
 
+  // Ground Sub-Zone Handlers (Secretary only)
   const handleRainwaterChange = (val: number) => {
     if (!isSecretary) {
       addToast("Space allocation is locked. Only the Society Secretary can modify areas.", "info");
       return;
     }
-    if (val + compostArea <= totalGround) {
-      setRainwaterArea(val);
+    setActiveScenario("custom");
+    const clamped = Math.min(Math.max(0, val), totalGround);
+    const otherUsed = compostArea + evChargingArea + miyawakiArea;
+    if (clamped + otherUsed <= totalGround) {
+      setRainwaterArea(clamped);
     } else {
-      setRainwaterArea(val);
-      setCompostArea(Math.max(0, totalGround - val));
+      const remainingForOther = Math.max(0, totalGround - clamped);
+      const ratio = otherUsed > 0 ? remainingForOther / otherUsed : 0;
+      setCompostArea(Math.round(compostArea * ratio));
+      setEvChargingArea(Math.round(evChargingArea * ratio));
+      setMiyawakiArea(Math.round(miyawakiArea * ratio));
+      setRainwaterArea(clamped);
+    }
+  };
+
+  const handleEvChargingChange = (val: number) => {
+    if (!isSecretary) return;
+    setActiveScenario("custom");
+    const clamped = Math.min(Math.max(0, val), totalGround);
+    const otherUsed = rainwaterArea + compostArea + miyawakiArea;
+    if (clamped + otherUsed <= totalGround) {
+      setEvChargingArea(clamped);
+    } else {
+      const remainingForOther = Math.max(0, totalGround - clamped);
+      const ratio = otherUsed > 0 ? remainingForOther / otherUsed : 0;
+      setRainwaterArea(Math.round(rainwaterArea * ratio));
+      setCompostArea(Math.round(compostArea * ratio));
+      setMiyawakiArea(Math.round(miyawakiArea * ratio));
+      setEvChargingArea(clamped);
     }
   };
 
   const handleCompostChange = (val: number) => {
     if (!isSecretary) return;
-    if (val + rainwaterArea <= totalGround) {
-      setCompostArea(val);
+    setActiveScenario("custom");
+    const clamped = Math.min(Math.max(0, val), totalGround);
+    const otherUsed = rainwaterArea + evChargingArea + miyawakiArea;
+    if (clamped + otherUsed <= totalGround) {
+      setCompostArea(clamped);
     } else {
-      setCompostArea(val);
-      setRainwaterArea(Math.max(0, totalGround - val));
+      const remainingForOther = Math.max(0, totalGround - clamped);
+      const ratio = otherUsed > 0 ? remainingForOther / otherUsed : 0;
+      setRainwaterArea(Math.round(rainwaterArea * ratio));
+      setEvChargingArea(Math.round(evChargingArea * ratio));
+      setMiyawakiArea(Math.round(miyawakiArea * ratio));
+      setCompostArea(clamped);
+    }
+  };
+
+  const handleMiyawakiChange = (val: number) => {
+    if (!isSecretary) return;
+    setActiveScenario("custom");
+    const clamped = Math.min(Math.max(0, val), totalGround);
+    const otherUsed = rainwaterArea + compostArea + evChargingArea;
+    if (clamped + otherUsed <= totalGround) {
+      setMiyawakiArea(clamped);
+    } else {
+      const remainingForOther = Math.max(0, totalGround - clamped);
+      const ratio = otherUsed > 0 ? remainingForOther / otherUsed : 0;
+      setRainwaterArea(Math.round(rainwaterArea * ratio));
+      setCompostArea(Math.round(compostArea * ratio));
+      setEvChargingArea(Math.round(evChargingArea * ratio));
+      setMiyawakiArea(clamped);
     }
   };
 
@@ -964,6 +1089,83 @@ export default function Dashboard() {
   const solarCleanGen = Math.round(solarModelResult.eMonthlyKWh / 30);
   const rainwaterLitres = rainwaterModelResult.vRainAnnualLitres;
   const compostCapacity = Math.round(compostArea * 0.4);
+
+  // Derived asset statistics for new sub-zones
+  const bessCapacityKWh = Math.round(batteryRoomArea * 0.15); // ~15 kWh / 100 sq.ft
+  const bessStorageHours = bessCapacityKWh > 0 ? Math.min(12, Math.round((bessCapacityKWh / 25) * 10) / 10) : 0;
+  const gardenProduceKg = Math.round(gardensArea * 0.12);
+  const evBaysCount = Math.floor(evChargingArea / 150);
+  const miyawakiTreesCount = Math.round(miyawakiArea * 0.35);
+  const miyawakiCarbonTonnes = Number(((miyawakiTreesCount * 22) / 1000).toFixed(1));
+
+  // 4. Financial ROI, Subsidy & Payback Model (INR)
+  // Capex items
+  const solarCapex = Math.round(solarCapacity * 46000);
+  const solarSubsidy = Math.round(Math.min(solarCapacity * 18000, 500 * 18000)); // PM Surya Ghar GHS subsidy
+  const bessCapex = Math.round(bessCapacityKWh * 15000);
+  const bessSubsidy = 0;
+  const rainwaterCapex = Math.round(rainwaterArea * 120);
+  const rainwaterRebate = rainwaterArea >= 1500 ? 50000 : Math.round(rainwaterArea * 25);
+  const compostCapex = Math.round(compostArea * 250);
+  const compostSubsidy = 0;
+  const evChargersCount = Math.ceil(evBaysCount / 2);
+  const evCapex = Math.round(evChargersCount * 75000);
+  const evSubsidy = Math.round(evBaysCount * 5000); // Discom EV infrastructure rebate
+  const miyawakiCapex = Math.round(miyawakiArea * 65);
+  const miyawakiSubsidy = miyawakiArea >= 1000 ? 25000 : 0;
+
+  const totalCapex = solarCapex + bessCapex + rainwaterCapex + compostCapex + evCapex + miyawakiCapex;
+  const totalSubsidies = solarSubsidy + bessSubsidy + rainwaterRebate + compostSubsidy + evSubsidy + miyawakiSubsidy;
+  const netInvestment = Math.max(0, totalCapex - totalSubsidies);
+
+  // Annual Utility Savings & Operating Revenues (INR/year)
+  const annualSolarSavings = Math.round(solarModelResult.sSolarMonthlyINR * 12);
+  const annualBessSavings = Math.round(bessCapacityKWh * 0.8 * 300 * 3.5); // Peak ToD arbitrage
+  const annualWaterSavings = Math.round((rainwaterLitres / 1000) * 130 * 0.75); // Tanker water avoidance
+  const annualWasteSavings = Math.round(35000 + (compostCapacity * 12 * 6)); // Avoided hauling fees + compost value
+  const annualEvRevenue = Math.round(evBaysCount * 3 * 12 * 2.5 * 365); // Net charging session margins
+  const annualGardenSavings = Math.round((gardenProduceKg * 12 * 25) + (miyawakiArea > 0 ? 15000 : 0));
+
+  const totalAnnualSavings = annualSolarSavings + annualBessSavings + annualWaterSavings + annualWasteSavings + annualEvRevenue + annualGardenSavings;
+  const paybackYears = totalAnnualSavings > 0 ? Number((netInvestment / totalAnnualSavings).toFixed(1)) : 0;
+  const tenYearNetSavings = Math.max(0, (totalAnnualSavings * 10) - netInvestment);
+  const annualRoiPercent = netInvestment > 0 ? Math.round((totalAnnualSavings / netInvestment) * 100) : 0;
+
+  // 5. Statutory Municipal Compliance Checks
+  const solarCoveragePercent = Math.round((solarArea / totalRoof) * 100);
+  const rwhCoveragePercent = Math.round((rainwaterArea / totalGround) * 100);
+  const evCoveragePercent = Math.round((evChargingArea / totalGround) * 100);
+
+  const solarBylawCompliant = solarCoveragePercent >= 50; // 50% solar terrace rule
+  const rwhBylawCompliant = rwhCoveragePercent >= 25; // CGWA groundwater recharge rule
+  const wasteBylawCompliant = compostArea >= 300; // SWM 2016 bulk generator rule
+  const evBylawCompliant = evCoveragePercent >= 15; // Model Building Bylaws EV-readiness rule
+
+  // 6. IGBC / GRIHA Green Building Rating Scorecard (100 Points Total)
+  const solarScore = Math.min(25, Math.round((solarCoveragePercent / 60) * 20 + (bessCapacityKWh > 50 ? 5 : bessCapacityKWh > 0 ? 3 : 0)));
+  const waterScore = Math.min(25, Math.round((rwhCoveragePercent / 40) * 25));
+  const wasteScore = Math.min(20, Math.round((compostArea / 1200) * 20));
+  const evScore = Math.min(15, Math.round((evCoveragePercent / 25) * 15));
+  const bioScore = Math.min(15, Math.round(((gardensArea + miyawakiArea) / (totalRoof * 0.2 + totalGround * 0.15)) * 15));
+
+  const greenStarPoints = Math.min(100, solarScore + waterScore + wasteScore + evScore + bioScore);
+
+  let greenStarRating = "IGBC Certified";
+  let greenStarBadgeColor = "#3B82F6";
+  let greenStarIcon = "🥉";
+  if (greenStarPoints >= 85) {
+    greenStarRating = "IGBC Platinum";
+    greenStarBadgeColor = "#10B981";
+    greenStarIcon = "🏆";
+  } else if (greenStarPoints >= 70) {
+    greenStarRating = "IGBC Gold";
+    greenStarBadgeColor = "#F59E0B";
+    greenStarIcon = "🥇";
+  } else if (greenStarPoints >= 55) {
+    greenStarRating = "IGBC Silver";
+    greenStarBadgeColor = "#8B5CF6";
+    greenStarIcon = "🥈";
+  }
 
   // Helper to compute Equation (8) Cosine Similarity and Theorem 1 Pareto Feasibility for a bid
   const computeBidAnalytics = (rfp: RFP, bid: Bid) => {
@@ -1071,6 +1273,10 @@ export default function Dashboard() {
       solarCapacityKWp: solarCapacity,
       rainwaterArea,
       compostArea,
+      batteryRoomArea,
+      evChargingArea,
+      miyawakiArea,
+      gardensArea,
       pendingRfpsCount,
       memberCount: members.length,
     };
@@ -1082,6 +1288,10 @@ export default function Dashboard() {
     solarCapacity,
     rainwaterArea,
     compostArea,
+    batteryRoomArea,
+    evChargingArea,
+    miyawakiArea,
+    gardensArea,
     pendingRfpsCount,
     members.length,
     utilityLogs,
@@ -1237,15 +1447,201 @@ export default function Dashboard() {
 
       {/* Main Layout Container */}
       <main className="container" style={{ flex: 1, padding: "32px 16px" }}>
-        <div
-          className="dashboard-container glass-panel"
-          style={{
-            height: "auto",
-            minHeight: "680px",
-            borderRadius: "16px",
-            boxShadow: "var(--shadow)",
-          }}
-        >
+        {authLoading ? (
+          <div style={{ textAlign: "center", padding: "100px 20px" }}>
+            <div
+              style={{
+                display: "inline-block",
+                width: "44px",
+                height: "44px",
+                border: "3px solid rgba(16, 185, 129, 0.2)",
+                borderTopColor: "#10B981",
+                borderRadius: "50%",
+                animation: "spin 1s linear infinite",
+              }}
+            />
+            <p style={{ marginTop: "16px", color: "var(--text-secondary)", fontSize: "0.92rem", fontWeight: 600 }}>
+              Connecting to Housing Society Console...
+            </p>
+          </div>
+        ) : !isAuthenticated || !user ? (
+          /* Throwback 1: Unauthenticated */
+          <div style={{ maxWidth: "620px", margin: "40px auto 60px auto" }}>
+            <div
+              className="glass-panel"
+              style={{
+                padding: "44px 36px",
+                borderRadius: "20px",
+                textAlign: "center",
+                background: "var(--card-bg-solid)",
+                border: "1px solid var(--card-border)",
+                boxShadow: "0 20px 40px rgba(0, 0, 0, 0.2)",
+              }}
+            >
+              <div
+                style={{
+                  width: "60px",
+                  height: "60px",
+                  borderRadius: "16px",
+                  background: "rgba(16, 185, 129, 0.15)",
+                  color: "#10B981",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: "1.8rem",
+                  margin: "0 auto 18px auto",
+                  boxShadow: "0 8px 16px rgba(16, 185, 129, 0.2)",
+                }}
+              >
+                🔒
+              </div>
+              <h2 style={{ fontSize: "1.65rem", fontWeight: 800, margin: "0 0 10px 0", color: "var(--text-primary)" }}>
+                Society Portal Authentication Required
+              </h2>
+              <p style={{ fontSize: "0.92rem", color: "var(--text-secondary)", maxWidth: "480px", margin: "0 auto 24px auto", lineHeight: 1.6 }}>
+                You must sign in with a registered housing society account (Resident, Committee Secretary, or ESG Auditor) to view society sustainability meters and utility logs.
+              </p>
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px", maxWidth: "360px", margin: "0 auto" }}>
+                <Link
+                  href="/login"
+                  className="btn btn-primary"
+                  style={{
+                    padding: "13px 20px",
+                    borderRadius: "10px",
+                    fontWeight: 700,
+                    textDecoration: "none",
+                    fontSize: "0.95rem",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "6px",
+                  }}
+                >
+                  <span>Sign In to Society Dashboard</span>
+                  <span>→</span>
+                </Link>
+                <Link
+                  href="/portal/login"
+                  style={{
+                    padding: "11px",
+                    borderRadius: "10px",
+                    border: "1px solid var(--card-border)",
+                    color: "var(--text-secondary)",
+                    fontSize: "0.85rem",
+                    textDecoration: "none",
+                    fontWeight: 600,
+                  }}
+                >
+                  Are you a Vendor / Builder? Partner Gateway →
+                </Link>
+              </div>
+            </div>
+          </div>
+        ) : user.roleName === "ROLE_VENDOR" || user.roleName === "ROLE_BUILDER" ? (
+          /* Throwback 2: Partner Role Mismatch */
+          <div style={{ maxWidth: "680px", margin: "40px auto 60px auto" }}>
+            <div
+              className="glass-panel"
+              style={{
+                padding: "44px 36px",
+                borderRadius: "20px",
+                textAlign: "center",
+                background: "var(--card-bg-solid)",
+                border: "1px solid rgba(245, 158, 11, 0.35)",
+                boxShadow: "0 20px 45px rgba(0, 0, 0, 0.25)",
+              }}
+            >
+              <div
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "4px 14px",
+                  borderRadius: "20px",
+                  background: "rgba(245, 158, 11, 0.15)",
+                  color: "#F59E0B",
+                  fontSize: "0.75rem",
+                  fontWeight: 800,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.5px",
+                  marginBottom: "16px",
+                }}
+              >
+                <span>⚠️</span>
+                <span>Commercial Partner Account Detected</span>
+              </div>
+              <h2 style={{ fontSize: "1.7rem", fontWeight: 800, margin: "0 0 10px 0", color: "var(--text-primary)" }}>
+                Vendor &amp; Builder Account Detected
+              </h2>
+              <p
+                style={{
+                  fontSize: "0.92rem",
+                  color: "var(--text-secondary)",
+                  maxWidth: "520px",
+                  margin: "0 auto 24px auto",
+                  lineHeight: 1.6,
+                }}
+              >
+                You are currently signed in as <strong>{user.companyName || user.fullName}</strong> with a{" "}
+                <span style={{ color: "#F59E0B", fontWeight: 700 }}>
+                  {user.roleName === "ROLE_BUILDER" ? "Real Estate Developer (Builder)" : "Clean Tech EPC Contractor"}
+                </span>{" "}
+                credential.
+                <br /><br />
+                The Housing Society Portal is reserved for apartment residents and society committees. Your commercial bidding desk, project statutory sizing, and service catalogs are located in the B2B Partner Portal.
+              </p>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px", maxWidth: "400px", margin: "0 auto" }}>
+                <Link
+                  href="/portal"
+                  className="btn btn-primary"
+                  style={{
+                    padding: "13px 24px",
+                    borderRadius: "10px",
+                    fontWeight: 700,
+                    textDecoration: "none",
+                    background: "linear-gradient(135deg, #06B6D4 0%, #10B981 100%)",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "8px",
+                  }}
+                >
+                  <span>Launch Vendor &amp; Builder Portal (/portal)</span>
+                  <span>→</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    logout();
+                    router.push("/login");
+                  }}
+                  style={{
+                    padding: "10px 18px",
+                    borderRadius: "10px",
+                    border: "1px solid var(--card-border)",
+                    background: "transparent",
+                    color: "var(--text-secondary)",
+                    cursor: "pointer",
+                    fontSize: "0.85rem",
+                    fontWeight: 600,
+                  }}
+                >
+                  Sign Out to Switch to Resident Account
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div
+            className="dashboard-container glass-panel"
+            style={{
+              height: "auto",
+              minHeight: "680px",
+              borderRadius: "16px",
+              boxShadow: "var(--shadow)",
+            }}
+          >
           {/* Sidebar */}
           <div className="dashboard-sidebar">
             <div className="sidebar-header">
@@ -2029,10 +2425,26 @@ export default function Dashboard() {
             {/* TAB 2: SPACE ALLOCATION */}
             {activeTab === "space" && (
               <div className="tab-pane active">
-                <div className="tab-header">
+                {/* 1. Header & Role Permissions */}
+                <div className="tab-header" style={{ marginBottom: "20px" }}>
                   <div>
-                    <h4>Rooftop and Ground Space Asset Allocation</h4>
-                    <p className="text-muted">
+                    <h4 style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                      <span>Rooftop and Ground Space Asset Allocation</span>
+                      <span
+                        style={{
+                          fontSize: "0.78rem",
+                          padding: "3px 10px",
+                          borderRadius: "12px",
+                          background: "rgba(16, 185, 129, 0.15)",
+                          color: "var(--primary)",
+                          fontWeight: 700,
+                          letterSpacing: "0.3px",
+                        }}
+                      >
+                        ⚡ Smart Microgrid &amp; ESG Hub
+                      </span>
+                    </h4>
+                    <p className="text-muted" style={{ margin: "4px 0 10px 0" }}>
                       Optimizing total surface area of {activeSociety?.societyName || "Housing Society"}: {totalRoof.toLocaleString("en-IN")} sq.ft rooftop &amp; {totalGround.toLocaleString("en-IN")} sq.ft ground footprint.
                     </p>
                     {isSecretary ? (
@@ -2041,8 +2453,8 @@ export default function Dashboard() {
                           display: "inline-flex",
                           alignItems: "center",
                           gap: "8px",
-                          marginTop: "8px",
-                          padding: "6px 12px",
+                          marginTop: "4px",
+                          padding: "6px 14px",
                           borderRadius: "8px",
                           background: "rgba(16, 185, 129, 0.1)",
                           border: "1px solid rgba(16, 185, 129, 0.25)",
@@ -2053,7 +2465,7 @@ export default function Dashboard() {
                       >
                         <span>🛡️ Secretary Allocation Control</span>
                         <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>
-                          — You have administrative permission to adjust solar, garden, and rainwater space allocations.
+                          — You have administrative permission to adjust rooftop and ground sub-zone sliders and apply strategic optimization presets.
                         </span>
                       </div>
                     ) : (
@@ -2062,8 +2474,8 @@ export default function Dashboard() {
                           display: "inline-flex",
                           alignItems: "center",
                           gap: "8px",
-                          marginTop: "8px",
-                          padding: "6px 12px",
+                          marginTop: "4px",
+                          padding: "6px 14px",
                           borderRadius: "8px",
                           background: "rgba(245, 158, 11, 0.1)",
                           border: "1px solid rgba(245, 158, 11, 0.25)",
@@ -2074,95 +2486,278 @@ export default function Dashboard() {
                       >
                         <span>🔒 Read-Only Asset Allocation</span>
                         <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>
-                          — Space sliders are locked. Only the Society Secretary has permission to reallocate rooftop and ground areas.
+                          — Space sliders are locked for residents. Only the Society Secretary has administrative permission to reallocate physical society assets.
                         </span>
                       </div>
                     )}
                   </div>
                 </div>
 
+                {/* 2. 1-Click Scenario Optimization Preset Selector */}
+                <div
+                  className="glass-panel"
+                  style={{
+                    marginBottom: "24px",
+                    padding: "16px 20px",
+                    borderRadius: "14px",
+                    background: "rgba(255, 255, 255, 0.02)",
+                    border: "1px solid var(--card-border)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: "14px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "0.88rem", fontWeight: 700, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "8px" }}>
+                      <span>🎯 1-Click Optimization Strategy Presets</span>
+                      <span style={{ fontSize: "0.72rem", color: "var(--text-muted)", fontWeight: 400 }}>
+                        (Calibrated to Indian Urban Housing Benchmarks)
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "0.76rem", color: "var(--text-secondary)", marginTop: "3px" }}>
+                      Active Strategy:{" "}
+                      <strong style={{ color: activeScenario === "custom" ? "var(--accent-orange)" : "var(--primary)" }}>
+                        {activeScenario === "balanced" && "🌿 Balanced ESG Gold Star (IGBC Gold Target)"}
+                        {activeScenario === "solar" && "⚡ Max Solar Net-Zero (Peak Clean Energy & Storage)"}
+                        {activeScenario === "water" && "💧 Water Stewardship & Biodiversity Hub"}
+                        {activeScenario === "custom" && "🛠️ Custom Secretary Sandbox (Manual Sizing)"}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => applyScenarioPreset("balanced")}
+                      style={{
+                        padding: "8px 14px",
+                        borderRadius: "8px",
+                        fontSize: "0.8rem",
+                        fontWeight: 600,
+                        cursor: isSecretary ? "pointer" : "not-allowed",
+                        border: activeScenario === "balanced" ? "1px solid var(--primary)" : "1px solid var(--card-border)",
+                        background: activeScenario === "balanced" ? "rgba(16, 185, 129, 0.2)" : "rgba(255, 255, 255, 0.03)",
+                        color: activeScenario === "balanced" ? "var(--primary)" : "var(--text-secondary)",
+                        transition: "all 0.2s ease",
+                      }}
+                      title="Optimized multi-utility balance targeting IGBC Gold rating"
+                    >
+                      🌿 Balanced ESG Gold
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyScenarioPreset("solar")}
+                      style={{
+                        padding: "8px 14px",
+                        borderRadius: "8px",
+                        fontSize: "0.8rem",
+                        fontWeight: 600,
+                        cursor: isSecretary ? "pointer" : "not-allowed",
+                        border: activeScenario === "solar" ? "1px solid #F59E0B" : "1px solid var(--card-border)",
+                        background: activeScenario === "solar" ? "rgba(245, 158, 11, 0.2)" : "rgba(255, 255, 255, 0.03)",
+                        color: activeScenario === "solar" ? "#F59E0B" : "var(--text-secondary)",
+                        transition: "all 0.2s ease",
+                      }}
+                      title="Maximizes rooftop solar PV and BESS battery storage"
+                    >
+                      ⚡ Max Solar Net-Zero
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyScenarioPreset("water")}
+                      style={{
+                        padding: "8px 14px",
+                        borderRadius: "8px",
+                        fontSize: "0.8rem",
+                        fontWeight: 600,
+                        cursor: isSecretary ? "pointer" : "not-allowed",
+                        border: activeScenario === "water" ? "1px solid var(--secondary)" : "1px solid var(--card-border)",
+                        background: activeScenario === "water" ? "rgba(59, 130, 246, 0.2)" : "rgba(255, 255, 255, 0.03)",
+                        color: activeScenario === "water" ? "var(--secondary)" : "var(--text-secondary)",
+                        transition: "all 0.2s ease",
+                      }}
+                      title="Focuses ground area on RWH injection and Miyawaki dense micro-forest"
+                    >
+                      💧 Water &amp; Biodiversity Hub
+                    </button>
+                  </div>
+                </div>
+
+                {/* 3. Rooftop & Ground Allocation Columns */}
                 <div className="space-columns">
-                  {/* Rooftop Panel */}
+                  {/* Rooftop Panel (3 Sub-zones + Free Area) */}
                   <div className="space-info-card glass-panel" style={{ background: "rgba(255,255,255,0.01)" }}>
-                    <h5>Rooftop Allocation (Total: {totalRoof.toLocaleString("en-IN")} sq.ft.)</h5>
-                    <div className="space-stats">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <h5 style={{ margin: 0 }}>Rooftop Allocation (Total: {totalRoof.toLocaleString("en-IN")} sq.ft.)</h5>
+                      <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                        Walkways: {Math.max(0, totalRoof - solarArea - batteryRoomArea - gardensArea).toLocaleString("en-IN")} sq.ft.
+                      </span>
+                    </div>
+
+                    <div className="space-stats" style={{ gridTemplateColumns: "repeat(3, 1fr)", marginTop: "14px" }}>
                       <div>
-                        <span className="label">Solar Space</span>
+                        <span className="label">Solar PV Array</span>
                         <span className="value text-green">
                           {solarArea.toLocaleString("en-IN")} sq.ft. ({Math.round((solarArea / totalRoof) * 100)}%)
                         </span>
                       </div>
                       <div>
-                        <span className="label">Rooftop Gardens</span>
+                        <span className="label">BESS Battery Room</span>
+                        <span className="value" style={{ color: "#F59E0B" }}>
+                          {batteryRoomArea.toLocaleString("en-IN")} sq.ft. ({Math.round((batteryRoomArea / totalRoof) * 100)}%)
+                        </span>
+                      </div>
+                      <div>
+                        <span className="label">Rooftop Garden</span>
                         <span className="value" style={{ color: "#8B5CF6" }}>
                           {gardensArea.toLocaleString("en-IN")} sq.ft. ({Math.round((gardensArea / totalRoof) * 100)}%)
                         </span>
                       </div>
                     </div>
 
+                    {/* Segmented Color Bar */}
                     <div className="space-chart-bar" style={{ height: "20px", display: "flex", borderRadius: "6px", overflow: "hidden", margin: "16px 0" }}>
                       <div
                         className="segment segment-solar"
                         style={{ width: `${(solarArea / totalRoof) * 100}%`, background: "var(--primary)", transition: "width 0.3s ease" }}
+                        title={`Solar PV: ${solarArea} sq.ft`}
+                      />
+                      <div
+                        className="segment segment-bess"
+                        style={{ width: `${(batteryRoomArea / totalRoof) * 100}%`, background: "#F59E0B", transition: "width 0.3s ease" }}
+                        title={`BESS Storage: ${batteryRoomArea} sq.ft`}
                       />
                       <div
                         className="segment segment-greenhouse"
                         style={{ width: `${(gardensArea / totalRoof) * 100}%`, background: "#8B5CF6", transition: "width 0.3s ease" }}
+                        title={`Rooftop Garden: ${gardensArea} sq.ft`}
                       />
                       <div
                         className="segment segment-free"
                         style={{
-                          width: `${Math.max(0, 100 - (solarArea / totalRoof) * 100 - (gardensArea / totalRoof) * 100)}%`,
+                          width: `${Math.max(0, 100 - ((solarArea + batteryRoomArea + gardensArea) / totalRoof) * 100)}%`,
                           background: "var(--card-border)",
                           transition: "width 0.3s ease",
                         }}
+                        title={`Free Walkways: ${Math.max(0, totalRoof - solarArea - batteryRoomArea - gardensArea)} sq.ft`}
                       />
                     </div>
 
-                    <div style={{ marginTop: "20px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-                        <label style={{ fontSize: "0.85rem", fontWeight: 600 }}>
-                          Solar Area Slider: {solarArea.toLocaleString("en-IN")} sq.ft.
-                        </label>
-                        {!isSecretary && (
-                          <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "4px" }}>
-                            🔒 Locked (Secretary Only)
+                    {/* Sliders Container */}
+                    <div style={{ display: "flex", flexDirection: "column", gap: "14px", marginTop: "16px" }}>
+                      {/* Slider 1: Solar */}
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                          <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--primary)" }}>
+                            ☀️ Solar PV Array: {solarArea.toLocaleString("en-IN")} sq.ft. ({Math.round((solarArea / totalRoof) * 100)}%)
+                          </label>
+                          <span style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
+                            Yield: {solarCapacity} kWp
                           </span>
-                        )}
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max={totalRoof}
+                          step="100"
+                          value={solarArea}
+                          disabled={!isSecretary}
+                          onChange={(e) => handleSolarChange(parseInt(e.target.value))}
+                          style={{
+                            width: "100%",
+                            accentColor: "var(--primary)",
+                            cursor: isSecretary ? "pointer" : "not-allowed",
+                            opacity: isSecretary ? 1 : 0.6,
+                          }}
+                        />
                       </div>
-                      <input
-                        type="range"
-                        min="0"
-                        max={totalRoof}
-                        step="100"
-                        value={solarArea}
-                        disabled={!isSecretary}
-                        onChange={(e) => handleSolarChange(parseInt(e.target.value))}
-                        style={{
-                          width: "100%",
-                          accentColor: "var(--primary)",
-                          cursor: isSecretary ? "pointer" : "not-allowed",
-                          opacity: isSecretary ? 1 : 0.6,
-                        }}
-                      />
+
+                      {/* Slider 2: BESS */}
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                          <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#F59E0B" }}>
+                            🔋 BESS Storage Room: {batteryRoomArea.toLocaleString("en-IN")} sq.ft. ({Math.round((batteryRoomArea / totalRoof) * 100)}%)
+                          </label>
+                          <span style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
+                            Capacity: {bessCapacityKWh} kWh
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max={totalRoof}
+                          step="50"
+                          value={batteryRoomArea}
+                          disabled={!isSecretary}
+                          onChange={(e) => handleBatteryRoomChange(parseInt(e.target.value))}
+                          style={{
+                            width: "100%",
+                            accentColor: "#F59E0B",
+                            cursor: isSecretary ? "pointer" : "not-allowed",
+                            opacity: isSecretary ? 1 : 0.6,
+                          }}
+                        />
+                      </div>
+
+                      {/* Slider 3: Rooftop Garden */}
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                          <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#8B5CF6" }}>
+                            🌿 Hydroponic Gardens: {gardensArea.toLocaleString("en-IN")} sq.ft. ({Math.round((gardensArea / totalRoof) * 100)}%)
+                          </label>
+                          <span style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
+                            Produce: ~{gardenProduceKg} kg/mo
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max={totalRoof}
+                          step="50"
+                          value={gardensArea}
+                          disabled={!isSecretary}
+                          onChange={(e) => handleGardensChange(parseInt(e.target.value))}
+                          style={{
+                            width: "100%",
+                            accentColor: "#8B5CF6",
+                            cursor: isSecretary ? "pointer" : "not-allowed",
+                            opacity: isSecretary ? 1 : 0.6,
+                          }}
+                        />
+                      </div>
                     </div>
 
-                    <ul className="space-list" style={{ marginTop: "24px" }}>
+                    {/* Rooftop Metrics List */}
+                    <ul className="space-list" style={{ marginTop: "20px" }}>
                       <li>
                         <span>Clean Solar Capacity P_cap (Eq 3):</span>
                         <strong>{solarModelResult.pCapKWp} kWp (~{solarModelResult.panelCountEstimate} panels)</strong>
                       </li>
                       <li>
+                        <span>Lithium BESS Energy Storage:</span>
+                        <strong style={{ color: "#F59E0B" }}>
+                          {bessCapacityKWh} kWh (~{bessStorageHours} hrs essential load backup)
+                        </strong>
+                      </li>
+                      <li>
                         <span>Monthly Generation E_monthly (Eq 4):</span>
-                        <strong className="text-green">{solarModelResult.eMonthlyKWh.toLocaleString("en-IN")} kWh/mo ({solarCleanGen} kWh/day)</strong>
+                        <strong className="text-green">
+                          {solarModelResult.eMonthlyKWh.toLocaleString("en-IN")} kWh/mo ({solarCleanGen} kWh/day)
+                        </strong>
                       </li>
                       <li>
-                        <span>Monthly Bill Savings S_solar (Eq 5):</span>
-                        <strong style={{ color: "var(--primary)" }}>₹{solarModelResult.sSolarMonthlyINR.toLocaleString("en-IN")}/mo ({solarModelResult.gridOffsetPercent}% offset)</strong>
+                        <span>Monthly Bill Tariff Offset (Eq 5):</span>
+                        <strong style={{ color: "var(--primary)" }}>
+                          ₹{solarModelResult.sSolarMonthlyINR.toLocaleString("en-IN")}/mo ({solarModelResult.gridOffsetPercent}% offset)
+                        </strong>
                       </li>
                       <li>
-                        <span>Annual Solar Power Yield:</span>
-                        <strong>{solarModelResult.eAnnualKWh.toLocaleString("en-IN")} kWh/year</strong>
+                        <span>Urban Farm Yield &amp; Cooling:</span>
+                        <strong style={{ color: "#8B5CF6" }}>
+                          ~{gardenProduceKg} kg organic greens/mo (-1.8°C terrace heat-island mitigation)
+                        </strong>
                       </li>
                       <li>
                         <span>Solar CO₂ Abatement (EF_grid = 0.82):</span>
@@ -2171,97 +2766,838 @@ export default function Dashboard() {
                     </ul>
                   </div>
 
-                  {/* Ground Surface Panel */}
+                  {/* Ground Surface Panel (4 Sub-zones + Free Area) */}
                   <div className="space-info-card glass-panel" style={{ background: "rgba(255,255,255,0.01)" }}>
-                    <h5>Ground Surface Allocation (Total: {totalGround.toLocaleString("en-IN")} sq.ft.)</h5>
-                    <div className="space-stats">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <h5 style={{ margin: 0 }}>Ground Surface Allocation (Total: {totalGround.toLocaleString("en-IN")} sq.ft.)</h5>
+                      <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                        Driveways: {Math.max(0, totalGround - rainwaterArea - evChargingArea - compostArea - miyawakiArea).toLocaleString("en-IN")} sq.ft.
+                      </span>
+                    </div>
+
+                    <div className="space-stats" style={{ gridTemplateColumns: "repeat(4, 1fr)", marginTop: "14px" }}>
                       <div>
-                        <span className="label">Rainwater Recharge</span>
-                        <span className="value text-blue">
+                        <span className="label">Rainwater</span>
+                        <span className="value text-blue" style={{ fontSize: "0.9rem" }}>
                           {rainwaterArea.toLocaleString("en-IN")} sq.ft. ({Math.round((rainwaterArea / totalGround) * 100)}%)
                         </span>
                       </div>
                       <div>
-                        <span className="label">Compost Pit</span>
-                        <span className="value" style={{ color: "var(--accent-orange)" }}>
+                        <span className="label">EV Fleet Bays</span>
+                        <span className="value" style={{ color: "#06B6D4", fontSize: "0.9rem" }}>
+                          {evChargingArea.toLocaleString("en-IN")} sq.ft. ({Math.round((evChargingArea / totalGround) * 100)}%)
+                        </span>
+                      </div>
+                      <div>
+                        <span className="label">OWC Compost</span>
+                        <span className="value" style={{ color: "var(--accent-orange)", fontSize: "0.9rem" }}>
                           {compostArea.toLocaleString("en-IN")} sq.ft. ({Math.round((compostArea / totalGround) * 100)}%)
+                        </span>
+                      </div>
+                      <div>
+                        <span className="label">Miyawaki</span>
+                        <span className="value" style={{ color: "#059669", fontSize: "0.9rem" }}>
+                          {miyawakiArea.toLocaleString("en-IN")} sq.ft. ({Math.round((miyawakiArea / totalGround) * 100)}%)
                         </span>
                       </div>
                     </div>
 
+                    {/* Segmented Color Bar */}
                     <div className="space-chart-bar" style={{ height: "20px", display: "flex", borderRadius: "6px", overflow: "hidden", margin: "16px 0" }}>
                       <div
                         className="segment segment-rainwater"
                         style={{ width: `${(rainwaterArea / totalGround) * 100}%`, background: "var(--secondary)", transition: "width 0.3s ease" }}
+                        title={`Rainwater: ${rainwaterArea} sq.ft`}
+                      />
+                      <div
+                        className="segment segment-ev"
+                        style={{ width: `${(evChargingArea / totalGround) * 100}%`, background: "#06B6D4", transition: "width 0.3s ease" }}
+                        title={`EV Bays: ${evChargingArea} sq.ft`}
                       />
                       <div
                         className="segment segment-compost"
                         style={{ width: `${(compostArea / totalGround) * 100}%`, background: "var(--accent-orange)", transition: "width 0.3s ease" }}
+                        title={`Compost: ${compostArea} sq.ft`}
+                      />
+                      <div
+                        className="segment segment-miyawaki"
+                        style={{ width: `${(miyawakiArea / totalGround) * 100}%`, background: "#059669", transition: "width 0.3s ease" }}
+                        title={`Miyawaki Forest: ${miyawakiArea} sq.ft`}
                       />
                       <div
                         className="segment segment-free"
                         style={{
-                          width: `${Math.max(0, 100 - (rainwaterArea / totalGround) * 100 - (compostArea / totalGround) * 100)}%`,
+                          width: `${Math.max(0, 100 - ((rainwaterArea + evChargingArea + compostArea + miyawakiArea) / totalGround) * 100)}%`,
                           background: "var(--card-border)",
                           transition: "width 0.3s ease",
                         }}
+                        title={`Free Driveways: ${Math.max(0, totalGround - rainwaterArea - evChargingArea - compostArea - miyawakiArea)} sq.ft`}
                       />
                     </div>
 
-                    <div style={{ marginTop: "20px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-                        <label style={{ fontSize: "0.85rem", fontWeight: 600 }}>
-                          Rainwater Catchment Area: {rainwaterArea.toLocaleString("en-IN")} sq.ft.
-                        </label>
-                        {!isSecretary && (
-                          <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "4px" }}>
-                            🔒 Locked (Secretary Only)
+                    {/* Sliders Container */}
+                    <div style={{ display: "flex", flexDirection: "column", gap: "14px", marginTop: "16px" }}>
+                      {/* Slider 1: Rainwater */}
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                          <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--secondary)" }}>
+                            💧 Rainwater Catchment: {rainwaterArea.toLocaleString("en-IN")} sq.ft. ({Math.round((rainwaterArea / totalGround) * 100)}%)
+                          </label>
+                          <span style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
+                            Yield: {rainwaterModelResult.vRainAnnualLitres.toLocaleString("en-IN")} L/yr
                           </span>
-                        )}
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max={totalGround}
+                          step="100"
+                          value={rainwaterArea}
+                          disabled={!isSecretary}
+                          onChange={(e) => handleRainwaterChange(parseInt(e.target.value))}
+                          style={{
+                            width: "100%",
+                            accentColor: "var(--secondary)",
+                            cursor: isSecretary ? "pointer" : "not-allowed",
+                            opacity: isSecretary ? 1 : 0.6,
+                          }}
+                        />
                       </div>
-                      <input
-                        type="range"
-                        min="0"
-                        max={totalGround}
-                        step="100"
-                        value={rainwaterArea}
-                        disabled={!isSecretary}
-                        onChange={(e) => handleRainwaterChange(parseInt(e.target.value))}
-                        style={{
-                          width: "100%",
-                          accentColor: "var(--secondary)",
-                          cursor: isSecretary ? "pointer" : "not-allowed",
-                          opacity: isSecretary ? 1 : 0.6,
-                        }}
-                      />
+
+                      {/* Slider 2: EV Bays */}
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                          <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#06B6D4" }}>
+                            ⚡ EV Charging Bays: {evChargingArea.toLocaleString("en-IN")} sq.ft. ({Math.round((evChargingArea / totalGround) * 100)}%)
+                          </label>
+                          <span style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
+                            Infrastructure: {evBaysCount} Fleet Bays ({evChargersCount} Dual AC Guns)
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max={totalGround}
+                          step="50"
+                          value={evChargingArea}
+                          disabled={!isSecretary}
+                          onChange={(e) => handleEvChargingChange(parseInt(e.target.value))}
+                          style={{
+                            width: "100%",
+                            accentColor: "#06B6D4",
+                            cursor: isSecretary ? "pointer" : "not-allowed",
+                            opacity: isSecretary ? 1 : 0.6,
+                          }}
+                        />
+                      </div>
+
+                      {/* Slider 3: Compost OWC */}
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                          <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--accent-orange)" }}>
+                            🍂 Organic Waste Pit: {compostArea.toLocaleString("en-IN")} sq.ft. ({Math.round((compostArea / totalGround) * 100)}%)
+                          </label>
+                          <span style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
+                            Capacity: {compostCapacity} kg/mo
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max={totalGround}
+                          step="50"
+                          value={compostArea}
+                          disabled={!isSecretary}
+                          onChange={(e) => handleCompostChange(parseInt(e.target.value))}
+                          style={{
+                            width: "100%",
+                            accentColor: "var(--accent-orange)",
+                            cursor: isSecretary ? "pointer" : "not-allowed",
+                            opacity: isSecretary ? 1 : 0.6,
+                          }}
+                        />
+                      </div>
+
+                      {/* Slider 4: Miyawaki Forest */}
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                          <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#059669" }}>
+                            🌳 Miyawaki Micro-Forest: {miyawakiArea.toLocaleString("en-IN")} sq.ft. ({Math.round((miyawakiArea / totalGround) * 100)}%)
+                          </label>
+                          <span style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
+                            Density: ~{miyawakiTreesCount} Native Trees
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max={totalGround}
+                          step="50"
+                          value={miyawakiArea}
+                          disabled={!isSecretary}
+                          onChange={(e) => handleMiyawakiChange(parseInt(e.target.value))}
+                          style={{
+                            width: "100%",
+                            accentColor: "#059669",
+                            cursor: isSecretary ? "pointer" : "not-allowed",
+                            opacity: isSecretary ? 1 : 0.6,
+                          }}
+                        />
+                      </div>
                     </div>
 
-                    <ul className="space-list" style={{ marginTop: "24px" }}>
+                    {/* Ground Metrics List */}
+                    <ul className="space-list" style={{ marginTop: "20px" }}>
                       <li>
-                        <span>Annual Harvestable Volume V_rain (Eq 6):</span>
+                        <span>Annual Harvest Volume V_rain (Eq 6):</span>
                         <strong className="text-blue">{rainwaterModelResult.vRainAnnualLitres.toLocaleString("en-IN")} Litres/yr</strong>
                       </li>
                       <li>
-                        <span>Average Daily Aquifer Recharge:</span>
-                        <strong className="text-blue">{Math.round(rainwaterModelResult.vRainDailyAverageLitres).toLocaleString("en-IN")} Litres/day</strong>
+                        <span>Daily Aquifer Recharge Rate:</span>
+                        <strong className="text-blue">~{Math.round(rainwaterModelResult.vRainDailyAverageLitres).toLocaleString("en-IN")} Litres/day</strong>
                       </li>
                       <li>
-                        <span>Surge Settlement Tank Recommendation:</span>
-                        <strong>{rainwaterModelResult.tankCapacityRecommendedLitres.toLocaleString("en-IN")} Litres</strong>
-                      </li>
-                      <li>
-                        <span>Water Pumping CO₂ Abated (EF_water = 0.0003):</span>
-                        <strong>{carbonModelResult.waterCO2AbatedTonnes} Tons CO₂/yr</strong>
+                        <span>EV Fleet Fast Charging:</span>
+                        <strong style={{ color: "#06B6D4" }}>
+                          {evBaysCount} Fleet Bays ({evChargersCount} Dual 7.4 kW / 22 kW Level-2 Units)
+                        </strong>
                       </li>
                       <li>
                         <span>Organic Compost Conversion:</span>
-                        <strong>{compostCapacity.toLocaleString("en-IN")} kg/month</strong>
+                        <strong>{compostCapacity.toLocaleString("en-IN")} kg/month nutrient-rich fertilizer</strong>
+                      </li>
+                      <li>
+                        <span>Miyawaki Native Sequestration:</span>
+                        <strong style={{ color: "#059669" }}>
+                          ~{miyawakiTreesCount} Trees ({miyawakiCarbonTonnes} Tons CO₂/yr absorption)
+                        </strong>
+                      </li>
+                      <li>
+                        <span>Pumping Energy CO₂ Abated:</span>
+                        <strong>{carbonModelResult.waterCO2AbatedTonnes} Tons CO₂/yr</strong>
                       </li>
                     </ul>
                   </div>
                 </div>
 
-                {/* Mathematical Rigor & Analytical Yield Model Card */}
+                {/* 4. Financial ROI, Subsidies & Payback Calculator Panel */}
+                <div
+                  className="glass-panel"
+                  style={{
+                    marginTop: "28px",
+                    padding: "24px",
+                    borderRadius: "16px",
+                    background: "rgba(255, 255, 255, 0.02)",
+                    border: "1px solid var(--card-border)",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", flexWrap: "wrap", gap: "10px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                      <span style={{ fontSize: "1.4rem" }}>💰</span>
+                      <div>
+                        <h5 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 800, color: "var(--text-primary)" }}>
+                          Financial ROI, Government Subsidies &amp; Payback Calculator
+                        </h5>
+                        <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                          Real-time capital outlay, central MNRE / PM Surya Ghar subsidies, annual utility savings &amp; break-even analysis
+                        </span>
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: "8px" }}>
+                      <span
+                        style={{
+                          padding: "5px 12px",
+                          borderRadius: "8px",
+                          background: "rgba(16, 185, 129, 0.15)",
+                          color: "var(--primary)",
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                        }}
+                      >
+                        MNRE &amp; CGWA Compliant
+                      </span>
+                      <span
+                        style={{
+                          padding: "5px 12px",
+                          borderRadius: "8px",
+                          background: "rgba(245, 158, 11, 0.15)",
+                          color: "var(--accent-orange)",
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                        }}
+                      >
+                        10-Year Return: {annualRoiPercent}% ROI
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* 4 Financial Hero Cards */}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px", marginBottom: "24px" }}>
+                    {/* Hero 1: Total Capex */}
+                    <div
+                      style={{
+                        padding: "18px",
+                        borderRadius: "12px",
+                        background: "rgba(255, 255, 255, 0.02)",
+                        border: "1px solid var(--card-border)",
+                      }}
+                    >
+                      <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                        Gross Estimated Capex
+                      </span>
+                      <div style={{ fontSize: "1.35rem", fontWeight: 800, color: "var(--text-primary)", marginTop: "6px" }}>
+                        ₹{totalCapex.toLocaleString("en-IN")}
+                      </div>
+                      <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)", marginTop: "4px", display: "block" }}>
+                        Turnkey supply, EPC installation &amp; commissioning
+                      </span>
+                    </div>
+
+                    {/* Hero 2: Subsidies */}
+                    <div
+                      style={{
+                        padding: "18px",
+                        borderRadius: "12px",
+                        background: "rgba(16, 185, 129, 0.05)",
+                        border: "1px solid rgba(16, 185, 129, 0.3)",
+                      }}
+                    >
+                      <span style={{ fontSize: "0.75rem", color: "var(--primary)", textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700 }}>
+                        Govt. Subsidies &amp; Grants
+                      </span>
+                      <div style={{ fontSize: "1.35rem", fontWeight: 800, color: "var(--primary)", marginTop: "6px" }}>
+                        - ₹{totalSubsidies.toLocaleString("en-IN")}
+                      </div>
+                      <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)", marginTop: "4px", display: "block" }}>
+                        PM Surya Ghar GHS + CGWA Rebates + EV Discom Grants
+                      </span>
+                    </div>
+
+                    {/* Hero 3: Net Investment */}
+                    <div
+                      style={{
+                        padding: "18px",
+                        borderRadius: "12px",
+                        background: "rgba(59, 130, 246, 0.05)",
+                        border: "1px solid rgba(59, 130, 246, 0.3)",
+                      }}
+                    >
+                      <span style={{ fontSize: "0.75rem", color: "var(--secondary)", textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700 }}>
+                        Net Society Investment
+                      </span>
+                      <div style={{ fontSize: "1.35rem", fontWeight: 800, color: "var(--secondary)", marginTop: "6px" }}>
+                        ₹{netInvestment.toLocaleString("en-IN")}
+                      </div>
+                      <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)", marginTop: "4px", display: "block" }}>
+                        Effective out-of-pocket capital from Sinking Fund
+                      </span>
+                    </div>
+
+                    {/* Hero 4: Annual Savings */}
+                    <div
+                      style={{
+                        padding: "18px",
+                        borderRadius: "12px",
+                        background: "rgba(245, 158, 11, 0.05)",
+                        border: "1px solid rgba(245, 158, 11, 0.3)",
+                      }}
+                    >
+                      <span style={{ fontSize: "0.75rem", color: "var(--accent-orange)", textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700 }}>
+                        Annual Utility Net Savings
+                      </span>
+                      <div style={{ fontSize: "1.35rem", fontWeight: 800, color: "var(--accent-orange)", marginTop: "6px" }}>
+                        ₹{totalAnnualSavings.toLocaleString("en-IN")}/yr
+                      </div>
+                      <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)", marginTop: "4px", display: "block" }}>
+                        Tariff avoidance + ToD arbitrage + EV revenues
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Payback Milestone & Timeline Bar */}
+                  <div
+                    style={{
+                      padding: "16px 20px",
+                      borderRadius: "12px",
+                      background: "rgba(16, 185, 129, 0.04)",
+                      border: "1px solid rgba(16, 185, 129, 0.2)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: "16px",
+                      marginBottom: "24px",
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text-primary)" }}>
+                        ⏱️ Estimated Simple Payback Period:{" "}
+                        <span style={{ color: "var(--primary)", fontSize: "1.1rem", fontWeight: 900 }}>
+                          {paybackYears} Years
+                        </span>
+                      </div>
+                      <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "2px" }}>
+                        After payback, the society enjoys an estimated pure net cashflow gain of{" "}
+                        <strong style={{ color: "var(--primary)" }}>
+                          ₹{tenYearNetSavings.toLocaleString("en-IN")}
+                        </strong>{" "}
+                        over a 10-year horizon.
+                      </div>
+                    </div>
+
+                    {/* Visual 10-year timeline bar */}
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((year) => {
+                        const isPaidBack = year >= paybackYears;
+                        return (
+                          <div
+                            key={year}
+                            style={{
+                              display: "flex",
+                              flexDirection: "column",
+                              alignItems: "center",
+                              gap: "4px",
+                            }}
+                          >
+                            <div
+                              style={{
+                                width: "24px",
+                                height: "8px",
+                                borderRadius: "4px",
+                                background: isPaidBack ? "var(--primary)" : "rgba(255, 255, 255, 0.15)",
+                                transition: "background 0.3s ease",
+                              }}
+                            />
+                            <span style={{ fontSize: "0.65rem", color: isPaidBack ? "var(--primary)" : "var(--text-muted)" }}>
+                              Y{year}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Itemized Financial Breakdown Table */}
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem", textAlign: "left" }}>
+                      <thead>
+                        <tr style={{ borderBottom: "1px solid var(--card-border)", color: "var(--text-muted)" }}>
+                          <th style={{ padding: "10px 12px" }}>Asset Component</th>
+                          <th style={{ padding: "10px 12px" }}>Allocated Dimension</th>
+                          <th style={{ padding: "10px 12px" }}>Gross Capex</th>
+                          <th style={{ padding: "10px 12px" }}>Subsidy / Rebate</th>
+                          <th style={{ padding: "10px 12px" }}>Net Investment</th>
+                          <th style={{ padding: "10px 12px" }}>Annual Economic Benefit</th>
+                          <th style={{ padding: "10px 12px" }}>Payback</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {/* Row 1: Solar */}
+                        <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.05)" }}>
+                          <td style={{ padding: "10px 12px", fontWeight: 600, color: "var(--primary)" }}>
+                            ☀️ Rooftop Solar PV
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>
+                            {solarArea.toLocaleString("en-IN")} sq.ft. ({solarCapacity} kWp)
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>₹{solarCapex.toLocaleString("en-IN")}</td>
+                          <td style={{ padding: "10px 12px", color: "var(--primary)" }}>-₹{solarSubsidy.toLocaleString("en-IN")}</td>
+                          <td style={{ padding: "10px 12px", fontWeight: 700 }}>
+                            ₹{Math.max(0, solarCapex - solarSubsidy).toLocaleString("en-IN")}
+                          </td>
+                          <td style={{ padding: "10px 12px", color: "var(--primary)" }}>
+                            +₹{annualSolarSavings.toLocaleString("en-IN")}/yr (Power bill offset)
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>
+                            {annualSolarSavings > 0 ? `${((solarCapex - solarSubsidy) / annualSolarSavings).toFixed(1)} yrs` : "-"}
+                          </td>
+                        </tr>
+
+                        {/* Row 2: BESS */}
+                        <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.05)" }}>
+                          <td style={{ padding: "10px 12px", fontWeight: 600, color: "#F59E0B" }}>
+                            🔋 Lithium BESS Room
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>
+                            {batteryRoomArea.toLocaleString("en-IN")} sq.ft. ({bessCapacityKWh} kWh)
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>₹{bessCapex.toLocaleString("en-IN")}</td>
+                          <td style={{ padding: "10px 12px", color: "var(--text-muted)" }}>₹0 (Commercial)</td>
+                          <td style={{ padding: "10px 12px", fontWeight: 700 }}>₹{bessCapex.toLocaleString("en-IN")}</td>
+                          <td style={{ padding: "10px 12px", color: "#F59E0B" }}>
+                            +₹{annualBessSavings.toLocaleString("en-IN")}/yr (Peak ToD arbitrage)
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>
+                            {annualBessSavings > 0 ? `${(bessCapex / annualBessSavings).toFixed(1)} yrs` : "-"}
+                          </td>
+                        </tr>
+
+                        {/* Row 3: Rainwater */}
+                        <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.05)" }}>
+                          <td style={{ padding: "10px 12px", fontWeight: 600, color: "var(--secondary)" }}>
+                            💧 Rainwater Recharge
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>
+                            {rainwaterArea.toLocaleString("en-IN")} sq.ft.
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>₹{rainwaterCapex.toLocaleString("en-IN")}</td>
+                          <td style={{ padding: "10px 12px", color: "var(--secondary)" }}>-₹{rainwaterRebate.toLocaleString("en-IN")}</td>
+                          <td style={{ padding: "10px 12px", fontWeight: 700 }}>
+                            ₹{Math.max(0, rainwaterCapex - rainwaterRebate).toLocaleString("en-IN")}
+                          </td>
+                          <td style={{ padding: "10px 12px", color: "var(--secondary)" }}>
+                            +₹{annualWaterSavings.toLocaleString("en-IN")}/yr (Avoided tanker purchase)
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>
+                            {annualWaterSavings > 0 ? `${((rainwaterCapex - rainwaterRebate) / annualWaterSavings).toFixed(1)} yrs` : "-"}
+                          </td>
+                        </tr>
+
+                        {/* Row 4: Compost OWC */}
+                        <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.05)" }}>
+                          <td style={{ padding: "10px 12px", fontWeight: 600, color: "var(--accent-orange)" }}>
+                            🍂 Organic Waste (OWC)
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>
+                            {compostArea.toLocaleString("en-IN")} sq.ft. ({compostCapacity} kg/mo)
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>₹{compostCapex.toLocaleString("en-IN")}</td>
+                          <td style={{ padding: "10px 12px", color: "var(--text-muted)" }}>₹0</td>
+                          <td style={{ padding: "10px 12px", fontWeight: 700 }}>₹{compostCapex.toLocaleString("en-IN")}</td>
+                          <td style={{ padding: "10px 12px", color: "var(--accent-orange)" }}>
+                            +₹{annualWasteSavings.toLocaleString("en-IN")}/yr (Hauling savings + compost)
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>
+                            {annualWasteSavings > 0 ? `${(compostCapex / annualWasteSavings).toFixed(1)} yrs` : "-"}
+                          </td>
+                        </tr>
+
+                        {/* Row 5: EV Charging */}
+                        <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.05)" }}>
+                          <td style={{ padding: "10px 12px", fontWeight: 600, color: "#06B6D4" }}>
+                            ⚡ EV Fleet Fleet Bays
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>
+                            {evChargingArea.toLocaleString("en-IN")} sq.ft. ({evBaysCount} bays)
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>₹{evCapex.toLocaleString("en-IN")}</td>
+                          <td style={{ padding: "10px 12px", color: "#06B6D4" }}>-₹{evSubsidy.toLocaleString("en-IN")}</td>
+                          <td style={{ padding: "10px 12px", fontWeight: 700 }}>
+                            ₹{Math.max(0, evCapex - evSubsidy).toLocaleString("en-IN")}
+                          </td>
+                          <td style={{ padding: "10px 12px", color: "#06B6D4" }}>
+                            +₹{annualEvRevenue.toLocaleString("en-IN")}/yr (Session retail margins)
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>
+                            {annualEvRevenue > 0 ? `${((evCapex - evSubsidy) / annualEvRevenue).toFixed(1)} yrs` : "-"}
+                          </td>
+                        </tr>
+
+                        {/* Row 6: Green Microclimate */}
+                        <tr>
+                          <td style={{ padding: "10px 12px", fontWeight: 600, color: "#059669" }}>
+                            🌳 Miyawaki &amp; Terrace Farm
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>
+                            {(gardensArea + miyawakiArea).toLocaleString("en-IN")} sq.ft. total green
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>₹{miyawakiCapex.toLocaleString("en-IN")}</td>
+                          <td style={{ padding: "10px 12px", color: "#059669" }}>-₹{miyawakiSubsidy.toLocaleString("en-IN")}</td>
+                          <td style={{ padding: "10px 12px", fontWeight: 700 }}>
+                            ₹{Math.max(0, miyawakiCapex - miyawakiSubsidy).toLocaleString("en-IN")}
+                          </td>
+                          <td style={{ padding: "10px 12px", color: "#059669" }}>
+                            +₹{annualGardenSavings.toLocaleString("en-IN")}/yr (Organic greens + tax rebate)
+                          </td>
+                          <td style={{ padding: "10px 12px" }}>
+                            {annualGardenSavings > 0 ? `${((miyawakiCapex - miyawakiSubsidy) / annualGardenSavings).toFixed(1)} yrs` : "-"}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* 5. Statutory Municipal Compliance & IGBC Green Star Rating Tracker */}
+                <div
+                  className="glass-panel"
+                  style={{
+                    marginTop: "28px",
+                    padding: "24px",
+                    borderRadius: "16px",
+                    background: "rgba(255, 255, 255, 0.02)",
+                    border: "1px solid var(--card-border)",
+                  }}
+                >
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "24px" }}>
+                    {/* Left: Statutory Municipal Bylaws */}
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "16px" }}>
+                        <span style={{ fontSize: "1.3rem" }}>🏛️</span>
+                        <div>
+                          <h5 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 800, color: "var(--text-primary)" }}>
+                            Statutory Municipal Bylaws Compliance
+                          </h5>
+                          <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                            Automated evaluation against Indian Central &amp; State regulatory building directives
+                          </span>
+                        </div>
+                      </div>
+
+                      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                        {/* Bylaw 1: 50% Solar Terrace Rule */}
+                        <div
+                          style={{
+                            padding: "12px 14px",
+                            borderRadius: "10px",
+                            background: solarBylawCompliant ? "rgba(16, 185, 129, 0.05)" : "rgba(239, 68, 68, 0.05)",
+                            border: `1px solid ${solarBylawCompliant ? "rgba(16, 185, 129, 0.25)" : "rgba(239, 68, 68, 0.25)"}`,
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--text-primary)" }}>
+                              50% Rooftop Solar PV Mandate
+                            </div>
+                            <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>
+                              Model Building Bye-Laws / State Solar Policy (Allocated: {solarCoveragePercent}%, Target: ≥50%)
+                            </span>
+                          </div>
+                          <span
+                            style={{
+                              padding: "4px 8px",
+                              borderRadius: "6px",
+                              fontSize: "0.72rem",
+                              fontWeight: 800,
+                              background: solarBylawCompliant ? "rgba(16, 185, 129, 0.2)" : "rgba(239, 68, 68, 0.2)",
+                              color: solarBylawCompliant ? "var(--primary)" : "#EF4444",
+                            }}
+                          >
+                            {solarBylawCompliant ? "✅ PASS" : "⚠️ NON-COMPLIANT"}
+                          </span>
+                        </div>
+
+                        {/* Bylaw 2: CGWA Rainwater Recharge */}
+                        <div
+                          style={{
+                            padding: "12px 14px",
+                            borderRadius: "10px",
+                            background: rwhBylawCompliant ? "rgba(16, 185, 129, 0.05)" : "rgba(239, 68, 68, 0.05)",
+                            border: `1px solid ${rwhBylawCompliant ? "rgba(16, 185, 129, 0.25)" : "rgba(239, 68, 68, 0.25)"}`,
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--text-primary)" }}>
+                              CGWA Groundwater Aquifer Recharge
+                            </div>
+                            <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>
+                              Central Ground Water Authority norm (Allocated: {rwhCoveragePercent}%, Target: ≥25%)
+                            </span>
+                          </div>
+                          <span
+                            style={{
+                              padding: "4px 8px",
+                              borderRadius: "6px",
+                              fontSize: "0.72rem",
+                              fontWeight: 800,
+                              background: rwhBylawCompliant ? "rgba(16, 185, 129, 0.2)" : "rgba(239, 68, 68, 0.2)",
+                              color: rwhBylawCompliant ? "var(--primary)" : "#EF4444",
+                            }}
+                          >
+                            {rwhBylawCompliant ? "✅ PASS" : "⚠️ DEFICIT"}
+                          </span>
+                        </div>
+
+                        {/* Bylaw 3: SWM 2016 Bulk Waste */}
+                        <div
+                          style={{
+                            padding: "12px 14px",
+                            borderRadius: "10px",
+                            background: wasteBylawCompliant ? "rgba(16, 185, 129, 0.05)" : "rgba(239, 68, 68, 0.05)",
+                            border: `1px solid ${wasteBylawCompliant ? "rgba(16, 185, 129, 0.25)" : "rgba(239, 68, 68, 0.25)"}`,
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--text-primary)" }}>
+                              SWM Rules 2016 In-Situ Composting
+                            </div>
+                            <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>
+                              Mandatory processing for Bulk Waste Generators (Allocated: {compostArea} sq.ft, Min: 300 sq.ft)
+                            </span>
+                          </div>
+                          <span
+                            style={{
+                              padding: "4px 8px",
+                              borderRadius: "6px",
+                              fontSize: "0.72rem",
+                              fontWeight: 800,
+                              background: wasteBylawCompliant ? "rgba(16, 185, 129, 0.2)" : "rgba(239, 68, 68, 0.2)",
+                              color: wasteBylawCompliant ? "var(--primary)" : "#EF4444",
+                            }}
+                          >
+                            {wasteBylawCompliant ? "✅ PASS" : "⚠️ DEFICIT"}
+                          </span>
+                        </div>
+
+                        {/* Bylaw 4: EV Charging Readiness */}
+                        <div
+                          style={{
+                            padding: "12px 14px",
+                            borderRadius: "10px",
+                            background: evBylawCompliant ? "rgba(16, 185, 129, 0.05)" : "rgba(245, 158, 11, 0.05)",
+                            border: `1px solid ${evBylawCompliant ? "rgba(16, 185, 129, 0.25)" : "rgba(245, 158, 11, 0.25)"}`,
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--text-primary)" }}>
+                              Model Building Bye-Laws EV Readiness
+                            </div>
+                            <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>
+                              Minimum 15-20% parking bays EV-ready (Allocated: {evCoveragePercent}%, {evBaysCount} bays)
+                            </span>
+                          </div>
+                          <span
+                            style={{
+                              padding: "4px 8px",
+                              borderRadius: "6px",
+                              fontSize: "0.72rem",
+                              fontWeight: 800,
+                              background: evBylawCompliant ? "rgba(16, 185, 129, 0.2)" : "rgba(245, 158, 11, 0.2)",
+                              color: evBylawCompliant ? "var(--primary)" : "var(--accent-orange)",
+                            }}
+                          >
+                            {evBylawCompliant ? "✅ PASS" : "⚠️ SUB-OPTIMAL"}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right: IGBC / GRIHA Green Building Rating Scorecard */}
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px", flexWrap: "wrap", gap: "8px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                          <span style={{ fontSize: "1.3rem" }}>🏅</span>
+                          <div>
+                            <h5 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 800, color: "var(--text-primary)" }}>
+                              IGBC / GRIHA Green Star Scorecard
+                            </h5>
+                            <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                              100-Point Environmental Performance Index
+                            </span>
+                          </div>
+                        </div>
+
+                        <div
+                          style={{
+                            padding: "6px 14px",
+                            borderRadius: "10px",
+                            background: `${greenStarBadgeColor}20`,
+                            border: `1px solid ${greenStarBadgeColor}`,
+                            color: greenStarBadgeColor,
+                            fontSize: "0.82rem",
+                            fontWeight: 800,
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "6px",
+                          }}
+                        >
+                          <span>{greenStarIcon}</span>
+                          <span>{greenStarRating} ({greenStarPoints}/100)</span>
+                        </div>
+                      </div>
+
+                      {/* Overall Progress Meter */}
+                      <div style={{ marginBottom: "16px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", marginBottom: "6px", color: "var(--text-muted)" }}>
+                          <span>Overall Society Sustainability Score</span>
+                          <strong style={{ color: greenStarBadgeColor }}>{greenStarPoints} / 100 Pts</strong>
+                        </div>
+                        <div style={{ height: "10px", borderRadius: "5px", background: "rgba(255, 255, 255, 0.1)", overflow: "hidden" }}>
+                          <div
+                            style={{
+                              height: "100%",
+                              width: `${greenStarPoints}%`,
+                              background: greenStarBadgeColor,
+                              transition: "width 0.4s ease",
+                            }}
+                          />
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.68rem", color: "var(--text-muted)", marginTop: "4px" }}>
+                          <span>Certified (40)</span>
+                          <span>Silver (55)</span>
+                          <span>Gold (70)</span>
+                          <span style={{ fontWeight: 700, color: "var(--primary)" }}>Platinum (85+)</span>
+                        </div>
+                      </div>
+
+                      {/* 5 Category Meters */}
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                        <div>
+                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", marginBottom: "3px" }}>
+                            <span style={{ color: "var(--primary)" }}>⚡ Clean Energy &amp; BESS Storage</span>
+                            <strong>{solarScore} / 25 pts</strong>
+                          </div>
+                          <div style={{ height: "6px", borderRadius: "3px", background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+                            <div style={{ height: "100%", width: `${(solarScore / 25) * 100}%`, background: "var(--primary)" }} />
+                          </div>
+                        </div>
+
+                        <div>
+                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", marginBottom: "3px" }}>
+                            <span style={{ color: "var(--secondary)" }}>💧 Rainwater Stewardship &amp; Recharge</span>
+                            <strong>{waterScore} / 25 pts</strong>
+                          </div>
+                          <div style={{ height: "6px", borderRadius: "3px", background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+                            <div style={{ height: "100%", width: `${(waterScore / 25) * 100}%`, background: "var(--secondary)" }} />
+                          </div>
+                        </div>
+
+                        <div>
+                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", marginBottom: "3px" }}>
+                            <span style={{ color: "var(--accent-orange)" }}>🍂 Solid Waste Circularity (OWC)</span>
+                            <strong>{wasteScore} / 20 pts</strong>
+                          </div>
+                          <div style={{ height: "6px", borderRadius: "3px", background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+                            <div style={{ height: "100%", width: `${(wasteScore / 20) * 100}%`, background: "var(--accent-orange)" }} />
+                          </div>
+                        </div>
+
+                        <div>
+                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", marginBottom: "3px" }}>
+                            <span style={{ color: "#06B6D4" }}>⚡ Clean EV Mobility Infrastructure</span>
+                            <strong>{evScore} / 15 pts</strong>
+                          </div>
+                          <div style={{ height: "6px", borderRadius: "3px", background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+                            <div style={{ height: "100%", width: `${(evScore / 15) * 100}%`, background: "#06B6D4" }} />
+                          </div>
+                        </div>
+
+                        <div>
+                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", marginBottom: "3px" }}>
+                            <span style={{ color: "#059669" }}>🌳 Microclimate &amp; Urban Biodiversity</span>
+                            <strong>{bioScore} / 15 pts</strong>
+                          </div>
+                          <div style={{ height: "6px", borderRadius: "3px", background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+                            <div style={{ height: "100%", width: `${(bioScore / 15) * 100}%`, background: "#059669" }} />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 6. Mathematical Rigor & Analytical Yield Model Card */}
                 <div
                   className="glass-panel"
                   style={{
@@ -2414,7 +3750,7 @@ export default function Dashboard() {
                             {carbonModelResult.deltaCO2AnnualTonnes} Metric Tonnes CO₂/year
                           </strong>
                           <span style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginTop: "4px" }}>
-                            🌲 Equivalent to sequestering carbon of ~{carbonModelResult.equivalentTreesPlanted} mature trees
+                            🌲 Equiv. to {carbonModelResult.equivalentTreesPlanted} trees (+{miyawakiTreesCount} Miyawaki trees planted)
                           </span>
                         </div>
                       </div>
@@ -3032,17 +4368,6 @@ export default function Dashboard() {
                       <strong>{activeSociety?.societyName || "your housing society"}</strong>.
                     </p>
                   </div>
-
-                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                    <button
-                      className="btn btn-outline btn-sm"
-                      onClick={() => setShowKeyModal(true)}
-                      style={{ fontSize: "0.8rem", display: "inline-flex", alignItems: "center", gap: "6px" }}
-                    >
-                      <span>🔑</span>
-                      <span>{customGeminiKey ? "AI Engine Key Configured" : "Configure AI Engine Key"}</span>
-                    </button>
-                  </div>
                 </div>
 
                 {/* Society Context Real-time Feeding Bar */}
@@ -3467,7 +4792,8 @@ export default function Dashboard() {
             )}
           </div>
         </div>
-      </main>
+      )}
+    </main>
 
       {/* MODAL 1: Log Bill Modal */}
       {logBillModalOpen && (

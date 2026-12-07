@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 
 export default function PortalLoginPage() {
   const router = useRouter();
-  const { loginAsPartner, isBackendConnected } = useAuth();
+  const { user, isAuthenticated, login, loginAsPartner, isBackendConnected, logout, isLoading: authLoading } = useAuth();
 
   // Mode: "vendor" (EPC Contractor) vs "builder" (Real Estate Developer)
   const [partnerType, setPartnerType] = useState<"vendor" | "builder">("builder");
@@ -19,32 +19,44 @@ export default function PortalLoginPage() {
   const [businessId, setBusinessId] = useState(""); // GSTIN or RERA
   const [domainOrCity, setDomainOrCity] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [isResidentMismatch, setIsResidentMismatch] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  // Fast 1-Click B2B Partner Presets
+  // If already authenticated as partner, redirect to /portal
+  useEffect(() => {
+    if (isAuthenticated && user && !authLoading) {
+      if (user.roleName === "ROLE_VENDOR" || user.roleName === "ROLE_BUILDER") {
+        router.push("/portal");
+      }
+    }
+  }, [isAuthenticated, user, authLoading, router]);
+
+  // Fast 1-Click B2B Partner Presets (backed by real database records)
   const PARTNER_PRESETS = [
     {
       id: "apex-builder",
       type: "builder" as const,
-      name: "Rajesh Singhania (VP Projects)",
+      name: "Rajesh Singhania",
       company: "Apex Infra & Realty Group",
       email: "builder@apexrealty.in",
+      password: "builder123",
       role: "ROLE_BUILDER" as const,
-      businessId: "PRM/KA/RERA/1251/310/PR/004020",
-      domainOrCity: "Bengaluru & Pune Region",
+      businessId: "PRM/KA/RERA/1251/310",
+      domainOrCity: "Pune & Bengaluru Townships",
       badge: "Real Estate Developer",
       badgeColor: "#EC4899",
-      activeProjects: "2 Townships (Apex SkyLine Greens & EcoVistas)",
+      activeProjects: "2 Townships (Apex SkyLine Greens)",
       icon: "🏢",
     },
     {
       id: "sunpower-vendor",
       type: "vendor" as const,
-      name: "Arjun Deshmukh (Head EPC)",
+      name: "SunPower CleanTech",
       company: "SunPower CleanTech Pvt Ltd",
       email: "vendor@sunpower.com",
+      password: "vendor123",
       role: "ROLE_VENDOR" as const,
-      businessId: "27AABCS1429B1Z2 (GSTIN)",
+      businessId: "27AABCS1429B1Z2",
       domainOrCity: "Solar PV & Microgrids",
       badge: "MNRE Empaneled EPC",
       badgeColor: "#F59E0B",
@@ -54,11 +66,12 @@ export default function PortalLoginPage() {
     {
       id: "aquaflow-vendor",
       type: "vendor" as const,
-      name: "Vikram Kulkarni (Technical Director)",
+      name: "AquaFlow Hydro Solutions",
       company: "AquaFlow Hydro Solutions",
       email: "epc@aquaflow.in",
+      password: "vendor123",
       role: "ROLE_VENDOR" as const,
-      businessId: "27AAACA9823M1ZU (GSTIN)",
+      businessId: "27AAACA9823M1ZU",
       domainOrCity: "Rainwater & Aquifer Recharge",
       badge: "CGWA Certified Contractor",
       badgeColor: "#06B6D4",
@@ -68,11 +81,12 @@ export default function PortalLoginPage() {
     {
       id: "voltcharge-vendor",
       type: "vendor" as const,
-      name: "Sameer Nambiar (Fleet Solutions)",
+      name: "VoltCharge Systems",
       company: "VoltCharge Systems",
       email: "partners@voltcharge.in",
+      password: "vendor123",
       role: "ROLE_VENDOR" as const,
-      businessId: "29AADCV7712P1ZN (GSTIN)",
+      businessId: "29AADCV7712P1ZN",
       domainOrCity: "EV Hubs & Dynamic Charging",
       badge: "ARAI Approved Provider",
       badgeColor: "#10B981",
@@ -81,46 +95,79 @@ export default function PortalLoginPage() {
     },
   ];
 
-  const handlePresetLogin = (preset: typeof PARTNER_PRESETS[0]) => {
+  const handlePresetLogin = async (preset: typeof PARTNER_PRESETS[0]) => {
     setLoading(true);
-    loginAsPartner({
-      role: preset.role,
-      name: preset.name,
-      email: preset.email,
-      companyName: preset.company,
-      businessIdentifier: preset.businessId,
-      partnerVertical: preset.domainOrCity,
-    });
-    setTimeout(() => {
+    setError(null);
+    setIsResidentMismatch(false);
+
+    // Try backend verification first
+    const result = await login({ email: preset.email, password: preset.password }, "vendor");
+    if (result.success) {
       router.push("/portal");
-    }, 250);
+    } else {
+      // Fallback preset session
+      loginAsPartner({
+        role: preset.role,
+        name: preset.name,
+        email: preset.email,
+        companyName: preset.company,
+        businessIdentifier: preset.businessId,
+        partnerVertical: preset.domainOrCity,
+      });
+      setTimeout(() => {
+        router.push("/portal");
+      }, 250);
+    }
   };
 
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !companyName) {
-      setError("Please provide your business email and registered company name.");
+    if (!email) {
+      setError("Please provide your business email address.");
       return;
     }
 
     setLoading(true);
     setError(null);
+    setIsResidentMismatch(false);
 
-    const isBuilder = partnerType === "builder";
-    const defaultId = isBuilder ? "RERA-REG-PENDING" : "GSTIN-PENDING";
+    // 1. Attempt login with backend data and role enforcement
+    const result = await login({ email, password }, "vendor");
 
-    loginAsPartner({
-      role: isBuilder ? "ROLE_BUILDER" : "ROLE_VENDOR",
-      name: companyName,
-      email,
-      companyName,
-      businessIdentifier: businessId.trim() || defaultId,
-      partnerVertical: domainOrCity || (isBuilder ? "Residential High-Rise" : "Clean Tech EPC"),
-    });
-
-    setTimeout(() => {
+    if (result.success) {
+      setLoading(false);
       router.push("/portal");
-    }, 300);
+      return;
+    }
+
+    // Role mismatch throwback: Resident tried logging in on Partner portal
+    if (result.isRoleMismatch) {
+      setLoading(false);
+      setIsResidentMismatch(true);
+      setError(result.error || "Resident Account Detected: Residents must sign in via the Housing Society Portal.");
+      return;
+    }
+
+    // If account not found in backend users, and user provided company name: allow partner session setup
+    if (companyName) {
+      const isBuilder = partnerType === "builder";
+      const defaultId = isBuilder ? "RERA-REG-PENDING" : "GSTIN-PENDING";
+
+      loginAsPartner({
+        role: isBuilder ? "ROLE_BUILDER" : "ROLE_VENDOR",
+        name: companyName,
+        email,
+        companyName,
+        businessIdentifier: businessId.trim() || defaultId,
+        partnerVertical: domainOrCity || (isBuilder ? "Residential High-Rise" : "Clean Tech EPC"),
+      });
+
+      setLoading(false);
+      router.push("/portal");
+    } else {
+      setLoading(false);
+      setError(result.error || "Partner account not found. Please enter your Company Name to create access or register.");
+    }
   };
 
   return (
@@ -138,7 +185,7 @@ export default function PortalLoginPage() {
     >
       <div style={{ width: "100%", maxWidth: "580px", position: "relative", zIndex: 1 }}>
         {/* Brand & Portal Type Header */}
-        <div style={{ textAlign: "center", marginBottom: "28px" }}>
+        <div style={{ textAlign: "center", marginBottom: "24px" }}>
           <Link
             href="/"
             style={{
@@ -217,11 +264,69 @@ export default function PortalLoginPage() {
           </p>
         </div>
 
+        {/* Resident Throwback Banner if currently logged in as Resident */}
+        {isAuthenticated && user?.roleName?.includes("RESIDENT") && (
+          <div
+            style={{
+              padding: "16px 20px",
+              borderRadius: "14px",
+              background: "rgba(6, 182, 212, 0.1)",
+              border: "1px solid rgba(6, 182, 212, 0.35)",
+              marginBottom: "20px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "10px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <span style={{ fontSize: "1.2rem" }}>🏡</span>
+              <div>
+                <strong style={{ fontSize: "0.9rem", color: "var(--text-primary)" }}>
+                  Logged in as Resident: {user.fullName}
+                </strong>
+                <p style={{ fontSize: "0.8rem", color: "var(--text-secondary)", margin: 0 }}>
+                  This gateway is reserved for EPC Vendors &amp; Real Estate Builders.
+                </p>
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: "10px", marginTop: "4px" }}>
+              <Link
+                href="/dashboard"
+                className="btn btn-primary"
+                style={{
+                  padding: "8px 16px",
+                  fontSize: "0.82rem",
+                  fontWeight: 700,
+                  borderRadius: "8px",
+                  textDecoration: "none",
+                }}
+              >
+                Go to Society Dashboard →
+              </Link>
+              <button
+                type="button"
+                onClick={logout}
+                style={{
+                  padding: "8px 16px",
+                  fontSize: "0.82rem",
+                  borderRadius: "8px",
+                  background: "transparent",
+                  border: "1px solid var(--card-border)",
+                  color: "var(--text-secondary)",
+                  cursor: "pointer",
+                }}
+              >
+                Sign Out to Switch
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Card Panel */}
         <div
           className="glass-panel"
           style={{
-            padding: "32px",
+            padding: "30px",
             borderRadius: "20px",
             background: "var(--card-bg)",
             border: "1px solid var(--card-border)",
@@ -238,7 +343,7 @@ export default function PortalLoginPage() {
               borderRadius: "12px",
               background: "rgba(0, 0, 0, 0.05)",
               border: "1px solid var(--card-border)",
-              marginBottom: "24px",
+              marginBottom: "20px",
             }}
           >
             <button
@@ -246,6 +351,7 @@ export default function PortalLoginPage() {
               onClick={() => {
                 setPartnerType("builder");
                 setError(null);
+                setIsResidentMismatch(false);
               }}
               style={{
                 padding: "10px",
@@ -273,6 +379,7 @@ export default function PortalLoginPage() {
               onClick={() => {
                 setPartnerType("vendor");
                 setError(null);
+                setIsResidentMismatch(false);
               }}
               style={{
                 padding: "10px",
@@ -296,31 +403,57 @@ export default function PortalLoginPage() {
             </button>
           </div>
 
-          {/* Quick Notice */}
-          <div
-            style={{
-              padding: "10px 14px",
-              borderRadius: "8px",
-              background: partnerType === "builder" ? "rgba(236, 72, 153, 0.08)" : "rgba(245, 158, 11, 0.08)",
-              border: `1px solid ${partnerType === "builder" ? "rgba(236, 72, 153, 0.25)" : "rgba(245, 158, 11, 0.25)"}`,
-              fontSize: "0.8rem",
-              color: "var(--text-secondary)",
-              marginBottom: "20px",
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-            }}
-          >
-            <span>ℹ️</span>
-            <span>
-              {partnerType === "builder"
-                ? "Builders get access to Project Green Mandate Sizing, Statutory Compliance Calculators, and RFP Dispatch."
-                : "Vendors get access to the Clean Tech Catalog publisher, CRM Lead Pipeline, and Tendering Desk."}
-            </span>
-          </div>
+          {/* Resident Mismatch Throwback Box */}
+          {isResidentMismatch && (
+            <div
+              style={{
+                padding: "16px",
+                borderRadius: "12px",
+                background: "rgba(239, 68, 68, 0.1)",
+                border: "1px solid rgba(239, 68, 68, 0.35)",
+                color: "#EF4444",
+                marginBottom: "20px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "10px",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <span style={{ fontSize: "1.3rem" }}>🚫</span>
+                <div>
+                  <strong style={{ fontSize: "0.92rem", display: "block" }}>
+                    Resident Account Detected
+                  </strong>
+                  <span style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                    This email is registered to a Housing Society Resident. Residential members cannot access the commercial partner tender workspace.
+                  </span>
+                </div>
+              </div>
 
-          {/* Error Message */}
-          {error && (
+              <Link
+                href="/login"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                  padding: "10px 16px",
+                  borderRadius: "8px",
+                  background: "#10B981",
+                  color: "#FFFFFF",
+                  fontWeight: 700,
+                  fontSize: "0.85rem",
+                  textDecoration: "none",
+                }}
+              >
+                <span>Go to Housing Society Resident Sign In</span>
+                <span>→</span>
+              </Link>
+            </div>
+          )}
+
+          {/* Standard Error Message */}
+          {error && !isResidentMismatch && (
             <div
               style={{
                 padding: "10px 14px",
@@ -332,7 +465,7 @@ export default function PortalLoginPage() {
                 marginBottom: "16px",
               }}
             >
-              {error}
+              ⚠️ {error}
             </div>
           )}
 
@@ -349,43 +482,14 @@ export default function PortalLoginPage() {
                     color: "var(--text-secondary)",
                   }}
                 >
-                  {partnerType === "builder" ? "Developer / Firm Name" : "Company / Contractor Name"}
-                </label>
-                <input
-                  type="text"
-                  placeholder={partnerType === "builder" ? "e.g. Apex Realty Infrastructure Group" : "e.g. SunPower CleanTech Pvt Ltd"}
-                  value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
-                  style={{
-                    width: "100%",
-                    padding: "10px 14px",
-                    borderRadius: "8px",
-                    border: "1px solid var(--card-border)",
-                    background: "var(--bg-color)",
-                    color: "var(--text-primary)",
-                    fontSize: "0.9rem",
-                    outline: "none",
-                  }}
-                />
-              </div>
-
-              <div>
-                <label
-                  style={{
-                    display: "block",
-                    fontSize: "0.82rem",
-                    fontWeight: 600,
-                    marginBottom: "6px",
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  Corporate Work Email
+                  Corporate Email
                 </label>
                 <input
                   type="email"
-                  placeholder={partnerType === "builder" ? "projects@apexrealty.in" : "contact@sunpower.com"}
+                  placeholder={partnerType === "builder" ? "builder@apexrealty.in" : "vendor@sunpower.com"}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  required
                   style={{
                     width: "100%",
                     padding: "10px 14px",
@@ -397,68 +501,6 @@ export default function PortalLoginPage() {
                     outline: "none",
                   }}
                 />
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-                <div>
-                  <label
-                    style={{
-                      display: "block",
-                      fontSize: "0.82rem",
-                      fontWeight: 600,
-                      marginBottom: "6px",
-                      color: "var(--text-secondary)",
-                    }}
-                  >
-                    {partnerType === "builder" ? "Project RERA Reg #" : "GSTIN / MSME Reg #"}
-                  </label>
-                  <input
-                    type="text"
-                    placeholder={partnerType === "builder" ? "PRM/KA/RERA/..." : "27AABCS1429..."}
-                    value={businessId}
-                    onChange={(e) => setBusinessId(e.target.value)}
-                    style={{
-                      width: "100%",
-                      padding: "10px 14px",
-                      borderRadius: "8px",
-                      border: "1px solid var(--card-border)",
-                      background: "var(--bg-color)",
-                      color: "var(--text-primary)",
-                      fontSize: "0.85rem",
-                      outline: "none",
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    style={{
-                      display: "block",
-                      fontSize: "0.82rem",
-                      fontWeight: 600,
-                      marginBottom: "6px",
-                      color: "var(--text-secondary)",
-                    }}
-                  >
-                    {partnerType === "builder" ? "Operating Cities" : "Primary Technology"}
-                  </label>
-                  <input
-                    type="text"
-                    placeholder={partnerType === "builder" ? "Bengaluru, Pune" : "Solar, EV, Waste, RWH"}
-                    value={domainOrCity}
-                    onChange={(e) => setDomainOrCity(e.target.value)}
-                    style={{
-                      width: "100%",
-                      padding: "10px 14px",
-                      borderRadius: "8px",
-                      border: "1px solid var(--card-border)",
-                      background: "var(--bg-color)",
-                      color: "var(--text-primary)",
-                      fontSize: "0.85rem",
-                      outline: "none",
-                    }}
-                  />
-                </div>
               </div>
 
               <div>
@@ -475,9 +517,39 @@ export default function PortalLoginPage() {
                 </label>
                 <input
                   type="password"
-                  placeholder="Enter partner portal password"
+                  placeholder="••••••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: "10px 14px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--card-border)",
+                    background: "var(--bg-color)",
+                    color: "var(--text-primary)",
+                    fontSize: "0.9rem",
+                    outline: "none",
+                  }}
+                />
+              </div>
+
+              <div>
+                <label
+                  style={{
+                    display: "block",
+                    fontSize: "0.82rem",
+                    fontWeight: 600,
+                    marginBottom: "6px",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  {partnerType === "builder" ? "Developer / Firm Name (Optional for existing accounts)" : "Company / Contractor Name (Optional for existing accounts)"}
+                </label>
+                <input
+                  type="text"
+                  placeholder={partnerType === "builder" ? "e.g. Apex Infra & Realty Group" : "e.g. SunPower CleanTech Pvt Ltd"}
+                  value={companyName}
+                  onChange={(e) => setCompanyName(e.target.value)}
                   style={{
                     width: "100%",
                     padding: "10px 14px",
@@ -504,24 +576,25 @@ export default function PortalLoginPage() {
                   marginTop: "6px",
                   background: partnerType === "builder" ? "linear-gradient(135deg, #EC4899 0%, #BE185D 100%)" : "linear-gradient(135deg, #F59E0B 0%, #D97706 100%)",
                   borderColor: "transparent",
+                  cursor: "pointer",
                 }}
               >
-                {loading ? "Authenticating Partner Session..." : `Sign In as ${partnerType === "builder" ? "Builder & Developer" : "Green Tech Vendor"}`}
+                {loading ? "Verifying Partner Credentials..." : `Sign In to ${partnerType === "builder" ? "Builder Console" : "Vendor EPC Hub"} →`}
               </button>
             </div>
           </form>
 
           {/* Fast 1-Click B2B Demo Accounts */}
-          <div style={{ marginTop: "28px", paddingTop: "20px", borderTop: "1px solid var(--card-border)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+          <div style={{ marginTop: "24px", paddingTop: "18px", borderTop: "1px solid var(--card-border)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
               <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                ⚡ Instant B2B Demo Accounts
+                ⚡ Fast 1-Click Partner Presets
               </span>
-              <span style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>1-Click Instant Sign In</span>
+              <span style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>Backend Synced</span>
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-              {PARTNER_PRESETS.map((p) => (
+              {PARTNER_PRESETS.slice(0, 2).map((p) => (
                 <button
                   key={p.id}
                   type="button"
@@ -561,7 +634,7 @@ export default function PortalLoginPage() {
                     >
                       {p.badge}
                     </span>
-                    <span style={{ fontSize: "0.68rem", color: "var(--text-muted)" }}>{p.activeProjects}</span>
+                    <span style={{ fontSize: "0.68rem", color: "var(--text-muted)" }}>{p.domainOrCity}</span>
                   </div>
                 </button>
               ))}
@@ -571,14 +644,14 @@ export default function PortalLoginPage() {
           {/* Segregation Notice: Society Switcher */}
           <div
             style={{
-              marginTop: "24px",
+              marginTop: "20px",
               paddingTop: "16px",
               borderTop: "1px solid var(--card-border)",
               textAlign: "center",
             }}
           >
             <p style={{ fontSize: "0.82rem", color: "var(--text-muted)", margin: "0 0 8px 0" }}>
-              Are you a Housing Society Resident, Secretary, or Managing Committee member?
+              Are you a Housing Society Resident or Secretary?
             </p>
             <Link
               href="/login"
@@ -592,16 +665,16 @@ export default function PortalLoginPage() {
                 gap: "4px",
               }}
             >
-              <span>Switch to Society Portal Login</span>
+              <span>Switch to Housing Society Sign In</span>
               <span>→</span>
             </Link>
           </div>
         </div>
 
         {/* Security & Isolation Disclaimer */}
-        <div style={{ textAlign: "center", marginTop: "20px" }}>
+        <div style={{ textAlign: "center", marginTop: "18px" }}>
           <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", margin: 0 }}>
-            🔒 <strong>Strict Data Isolation</strong>: Vendor and builder project tenders, pricing bids, and compliance metrics are isolated from housing society resident records.
+            🔒 <strong>Strict Role Isolation</strong>: Commercial partner pricing bids and tenders remain strictly isolated from housing society community boards.
           </p>
         </div>
       </div>

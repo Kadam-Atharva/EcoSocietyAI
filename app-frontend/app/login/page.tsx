@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth, DEMO_PROFILES } from "@/hooks/useAuth";
@@ -8,6 +8,8 @@ import { useAuth, DEMO_PROFILES } from "@/hooks/useAuth";
 export default function LoginPage() {
   const router = useRouter();
   const {
+    user,
+    isAuthenticated,
     login,
     loginAsDemo,
     isBackendConnected,
@@ -19,8 +21,20 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [checkingBackend, setCheckingBackend] = useState(false);
+
+  // If already authenticated, redirect to appropriate workspace
+  useEffect(() => {
+    if (isAuthenticated && user && !authLoading) {
+      if (user.roleName === "ROLE_VENDOR" || user.roleName === "ROLE_BUILDER") {
+        router.push("/portal");
+      } else {
+        router.push("/dashboard");
+      }
+    }
+  }, [isAuthenticated, user, authLoading, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,18 +45,22 @@ export default function LoginPage() {
 
     setSubmitting(true);
     setError(null);
+    setInfoMessage(null);
 
-    const result = await login({ email, password });
+    const result = await login({ email, password }, "society");
     setSubmitting(false);
 
     if (result.success) {
-      const savedUserStr = typeof window !== "undefined" ? localStorage.getItem("ecosociety_user") : null;
-      const savedUser = savedUserStr ? JSON.parse(savedUserStr) : null;
-      if (savedUser?.roleName?.includes("VENDOR") || savedUser?.roleName?.includes("BUILDER")) {
-        router.push("/portal");
-      } else {
-        router.push("/dashboard");
+      if (result.message) {
+        setInfoMessage(result.message);
       }
+      setTimeout(() => {
+        if (result.redirectTo) {
+          router.push(result.redirectTo);
+        } else {
+          router.push("/dashboard");
+        }
+      }, result.message ? 700 : 100);
     } else {
       setError(result.error || "Failed to sign in. Please verify your credentials.");
     }
@@ -106,7 +124,7 @@ export default function LoginPage() {
 
       <div style={{ width: "100%", maxWidth: "520px", position: "relative", zIndex: 1 }}>
         {/* Brand Header */}
-        <div style={{ textAlign: "center", marginBottom: "32px" }}>
+        <div style={{ textAlign: "center", marginBottom: "28px" }}>
           <Link
             href="/"
             style={{
@@ -154,10 +172,10 @@ export default function LoginPage() {
               color: "var(--text-primary)",
             }}
           >
-            Welcome Back
+            Housing Society Portal
           </h1>
-          <p style={{ color: "var(--text-secondary)", fontSize: "0.9rem" }}>
-            Sign in to manage your society&apos;s sustainability metrics and green vendor network
+          <p style={{ color: "var(--text-secondary)", fontSize: "0.88rem" }}>
+            Sign in for Society Residents, Committee Admins, and Sustainability Auditors
           </p>
         </div>
 
@@ -171,7 +189,7 @@ export default function LoginPage() {
             borderRadius: "10px",
             background: isBackendConnected ? "rgba(16, 185, 129, 0.1)" : "rgba(245, 158, 11, 0.1)",
             border: `1px solid ${isBackendConnected ? "rgba(16, 185, 129, 0.3)" : "rgba(245, 158, 11, 0.3)"}`,
-            marginBottom: "20px",
+            marginBottom: "18px",
             fontSize: "0.8rem",
           }}
         >
@@ -189,7 +207,7 @@ export default function LoginPage() {
             />
             <span style={{ color: isBackendConnected ? "var(--primary)" : "var(--accent-orange)", fontWeight: 600 }}>
               {isBackendConnected
-                ? `Backend Online (${backendUrl})`
+                ? `PostgreSQL Backend Online (${backendUrl})`
                 : `Backend Offline (Demo Fallback Mode)`}
             </span>
           </div>
@@ -215,11 +233,31 @@ export default function LoginPage() {
             background: "var(--card-bg-solid)",
             border: "1px solid var(--card-border)",
             borderRadius: "16px",
-            padding: "32px",
+            padding: "30px",
             boxShadow: "0 24px 48px -12px rgba(0, 0, 0, 0.5)",
             backdropFilter: "blur(16px)",
           }}
         >
+          {infoMessage && (
+            <div
+              style={{
+                padding: "12px 16px",
+                borderRadius: "8px",
+                background: "rgba(6, 182, 212, 0.15)",
+                border: "1px solid rgba(6, 182, 212, 0.3)",
+                color: "#06B6D4",
+                fontSize: "0.85rem",
+                marginBottom: "18px",
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+              }}
+            >
+              <span>ℹ️</span>
+              <span>{infoMessage}</span>
+            </div>
+          )}
+
           {error && (
             <div
               style={{
@@ -255,7 +293,7 @@ export default function LoginPage() {
               </label>
               <input
                 type="email"
-                placeholder="name@ecosociety.ai"
+                placeholder="e.g. rahul.admin@example.com or vikram.malhotra@ecosociety.ai"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -292,7 +330,7 @@ export default function LoginPage() {
                   Password
                 </label>
                 <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                  Any password in demo mode
+                  Verified with backend /api/users
                 </span>
               </div>
               <input
@@ -333,12 +371,12 @@ export default function LoginPage() {
                 opacity: submitting ? 0.7 : 1,
               }}
             >
-              {submitting ? "Signing in..." : "Sign In to Dashboard →"}
+              {submitting ? "Verifying with Backend..." : "Sign In to Society Dashboard →"}
             </button>
           </form>
 
           {/* Quick Demo Access Bar */}
-          <div style={{ marginTop: "28px", borderTop: "1px solid var(--card-border)", paddingTop: "20px" }}>
+          <div style={{ marginTop: "24px", borderTop: "1px solid var(--card-border)", paddingTop: "18px" }}>
             <div
               style={{
                 fontSize: "0.75rem",
@@ -346,35 +384,40 @@ export default function LoginPage() {
                 textTransform: "uppercase",
                 letterSpacing: "0.5px",
                 color: "var(--text-muted)",
-                marginBottom: "12px",
+                marginBottom: "10px",
                 textAlign: "center",
               }}
             >
-              ⚡ Quick Demo Profiles (1-Click Instant Login)
+              ⚡ Fast 1-Click Society Profiles
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-              {DEMO_PROFILES.map((profile) => (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px" }}>
+              {[
+                { id: "ADMIN" as const, name: "Rahul Sharma", role: "Secretary", color: "#10B981", avatar: "RS" },
+                { id: "RESIDENT" as const, name: "Vikram Malhotra", role: "Resident", color: "#06B6D4", avatar: "VM" },
+                { id: "AUDITOR" as const, name: "Dr. Neha Sharma", role: "Auditor", color: "#8B5CF6", avatar: "NS" },
+              ].map((p) => (
                 <button
-                  key={profile.id}
-                  onClick={() => handleDemoSelect(profile.id)}
+                  key={p.id}
+                  onClick={() => handleDemoSelect(p.id)}
                   type="button"
                   style={{
                     display: "flex",
+                    flexDirection: "column",
                     alignItems: "center",
-                    gap: "8px",
-                    padding: "10px 12px",
+                    gap: "4px",
+                    padding: "8px 6px",
                     borderRadius: "8px",
                     background: "rgba(255, 255, 255, 0.03)",
                     border: "1px solid var(--card-border)",
                     color: "var(--text-primary)",
                     cursor: "pointer",
-                    textAlign: "left",
+                    textAlign: "center",
                     transition: "all 0.2s ease",
                   }}
                   onMouseEnter={(e) => {
                     e.currentTarget.style.background = "rgba(255, 255, 255, 0.08)";
-                    e.currentTarget.style.borderColor = profile.badgeColor;
+                    e.currentTarget.style.borderColor = p.color;
                   }}
                   onMouseLeave={(e) => {
                     e.currentTarget.style.background = "rgba(255, 255, 255, 0.03)";
@@ -383,44 +426,25 @@ export default function LoginPage() {
                 >
                   <div
                     style={{
-                      width: "28px",
-                      height: "28px",
+                      width: "26px",
+                      height: "26px",
                       borderRadius: "6px",
-                      background: profile.badgeColor,
+                      background: p.color,
                       color: "#fff",
-                      fontSize: "0.75rem",
+                      fontSize: "0.7rem",
                       fontWeight: 800,
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
-                      flexShrink: 0,
                     }}
                   >
-                    {profile.avatarText}
+                    {p.avatar}
                   </div>
-                  <div style={{ overflow: "hidden" }}>
-                    <div
-                      style={{
-                        fontSize: "0.8rem",
-                        fontWeight: 600,
-                        whiteSpace: "nowrap",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {profile.name}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: "0.7rem",
-                        color: "var(--text-muted)",
-                        whiteSpace: "nowrap",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {profile.roleTitle.split("(")[0]}
-                    </div>
+                  <div style={{ fontSize: "0.75rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", width: "100%" }}>
+                    {p.name}
+                  </div>
+                  <div style={{ fontSize: "0.68rem", color: "var(--text-muted)" }}>
+                    {p.role}
                   </div>
                 </button>
               ))}
@@ -451,12 +475,12 @@ export default function LoginPage() {
               textDecoration: "none",
             }}
           >
-            Go to Partner Portal Login →
+            Go to Partner Gateway Login →
           </Link>
         </div>
 
         {/* Footer Links */}
-        <div style={{ textAlign: "center", marginTop: "24px" }}>
+        <div style={{ textAlign: "center", marginTop: "20px" }}>
           <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>
             Don&apos;t have an account yet?{" "}
             <Link
@@ -470,7 +494,7 @@ export default function LoginPage() {
               Create Account
             </Link>
           </p>
-          <div style={{ marginTop: "12px" }}>
+          <div style={{ marginTop: "8px" }}>
             <Link
               href="/"
               style={{

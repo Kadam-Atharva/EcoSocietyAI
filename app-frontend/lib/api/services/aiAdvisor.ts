@@ -14,6 +14,10 @@ export interface SocietyAIContext {
   solarCapacityKWp?: number;
   rainwaterArea?: number;
   compostArea?: number;
+  batteryRoomArea?: number;
+  evChargingArea?: number;
+  miyawakiArea?: number;
+  gardensArea?: number;
   pendingRfpsCount?: number;
   memberCount?: number;
 }

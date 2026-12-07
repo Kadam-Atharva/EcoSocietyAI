@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useAuth, DEMO_PROFILES } from "@/hooks/useAuth";
 import { useTheme } from "@/context/ThemeContext";
 import Navbar from "@/components/Navbar";
@@ -277,6 +278,7 @@ const INITIAL_VENDOR_LEADS: VendorLead[] = [
 ];
 
 export default function VendorBuilderDashboardPage() {
+  const router = useRouter();
   const { user, isAuthenticated, loginAsDemo, loginAsPartner, logout } = useAuth();
   const { isDark } = useTheme();
 
@@ -729,6 +731,26 @@ export default function VendorBuilderDashboardPage() {
                     >
                       Switch to Vendor / Builder Partner Login →
                     </Link>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        logout();
+                        router.push("/portal/login");
+                      }}
+                      className="btn btn-outline"
+                      style={{
+                        padding: "10px 20px",
+                        fontSize: "0.85rem",
+                        borderRadius: "10px",
+                        cursor: "pointer",
+                        background: "transparent",
+                        color: "var(--text-secondary)",
+                        border: "1px solid var(--card-border)",
+                      }}
+                    >
+                      Sign Out to Access Partner Gateway
+                    </button>
 
                     <Link
                       href="/"

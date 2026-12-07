@@ -316,6 +316,30 @@ export default function Navbar({ activeView = "landing" }: NavbarProps) {
                 HUB
               </span>
             </Link>
+
+            {/* Contact Us / Onboard Society Link */}
+            <Link
+              href="/contact"
+              style={{
+                fontSize: "0.9rem",
+                fontWeight: 600,
+                color: "var(--text-secondary)",
+                textDecoration: "none",
+                padding: "8px 14px",
+                borderRadius: "8px",
+                transition: "all 0.2s ease",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.color = "var(--primary)";
+                e.currentTarget.style.background = isDark ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.04)";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.color = "var(--text-secondary)";
+                e.currentTarget.style.background = "transparent";
+              }}
+            >
+              Contact Us
+            </Link>
           </nav>
         )}
 
@@ -630,6 +654,9 @@ export default function Navbar({ activeView = "landing" }: NavbarProps) {
           </Link>
           <Link href="/portal" onClick={() => setMobileMenuOpen(false)} style={{ color: "#06B6D4", fontWeight: 700 }}>
             Vendors &amp; Builders Hub →
+          </Link>
+          <Link href="/contact" onClick={() => setMobileMenuOpen(false)} style={{ color: "var(--primary)", fontWeight: 700 }}>
+            Onboard Society / Contact Us →
           </Link>
           <div style={{ display: "flex", gap: "10px", marginTop: "10px" }}>
             <Link href="/login" className="btn btn-secondary btn-sm" style={{ flex: 1, textAlign: "center" }}>

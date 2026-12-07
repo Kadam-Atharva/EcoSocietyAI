@@ -250,13 +250,24 @@ export default function Home() {
               <p className="hero-description">
                 EcoSocietyAI helps housing societies audit utilities, allocate space for green initiatives like solar energy, rainwater harvesting, and EV chargers, and discover verified green vendors.
               </p>
-              <div className="hero-actions">
-                <a href="#calculator" className="btn btn-primary btn-lg">
-                  Calculate Your ROI
+              <div className="hero-actions" style={{ display: "flex", gap: "12px", flexWrap: "wrap", alignItems: "center" }}>
+                <Link href="/contact" className="btn btn-primary btn-lg" style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                  <span>🏢 Onboard Your Society</span>
+                  <span>→</span>
+                </Link>
+                <a href="#calculator" className="btn btn-secondary btn-lg">
+                  Calculate ROI
                 </a>
-                <a href="#dashboard" className="btn btn-secondary btn-lg">
-                  Watch Interactive Demo
+                <a href="#dashboard" className="btn btn-outline btn-lg">
+                  Watch Live Demo
                 </a>
+              </div>
+              <div style={{ marginTop: "12px", display: "flex", alignItems: "center", gap: "8px", fontSize: "0.82rem", color: "var(--text-muted)", flexWrap: "wrap" }}>
+                <span style={{ color: "var(--primary)", fontWeight: 800 }}>✓</span>
+                <span>Want to register a new housing society?</span>
+                <Link href="/contact" style={{ color: "var(--primary)", fontWeight: 600, textDecoration: "underline" }}>
+                  Contact our onboarding team →
+                </Link>
               </div>
               <div className="hero-stats">
                 <div className="stat-item">
@@ -1268,17 +1279,93 @@ export default function Home() {
           </div>
         )}
 
+        {/* Society Onboarding Spotlight Banner */}
+        <section style={{ padding: "60px 0", background: "rgba(16, 185, 129, 0.02)", borderTop: "1px solid var(--card-border)", borderBottom: "1px solid var(--card-border)" }}>
+          <div className="container">
+            <div
+              className="glass-panel"
+              style={{
+                padding: "36px 32px",
+                borderRadius: "20px",
+                background: "radial-gradient(circle at 10% 20%, rgba(16, 185, 129, 0.08) 0%, rgba(6, 182, 212, 0.05) 50%, var(--card-bg) 100%)",
+                border: "1px solid rgba(16, 185, 129, 0.25)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: "24px",
+              }}
+            >
+              <div style={{ maxWidth: "680px" }}>
+                <div
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    padding: "4px 12px",
+                    borderRadius: "20px",
+                    background: "rgba(16, 185, 129, 0.15)",
+                    color: "var(--primary)",
+                    fontSize: "0.78rem",
+                    fontWeight: 700,
+                    marginBottom: "12px",
+                  }}
+                >
+                  <span>🏢 Society Onboarding &amp; Verification</span>
+                </div>
+                <h3 style={{ fontSize: "clamp(1.4rem, 2.5vw, 1.85rem)", fontWeight: 800, color: "var(--text-primary)", marginBottom: "10px" }}>
+                  Can't find your Housing Society on the platform?
+                </h3>
+                <p style={{ fontSize: "0.92rem", color: "var(--text-secondary)", lineHeight: 1.6 }}>
+                  EcoSocietyAI protects residential associations from unverified registrations and phantom profiles.
+                  If your housing society is not yet provisioned, simply contact us. Our onboarding engineering team will verify your co-operative registration, configure geospatial roof &amp; ground dimensions, and activate your dedicated community workspace within <strong>24 business hours</strong>.
+                </p>
+                <div style={{ display: "flex", gap: "20px", marginTop: "16px", flexWrap: "wrap", fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                  <span style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                    <span style={{ color: "var(--primary)", fontWeight: 800 }}>✓</span> Zero Setup Fees
+                  </span>
+                  <span style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                    <span style={{ color: "var(--primary)", fontWeight: 800 }}>✓</span> Geospatial Rooftop Scan
+                  </span>
+                  <span style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                    <span style={{ color: "var(--primary)", fontWeight: 800 }}>✓</span> 24-Hr Turnaround SLA
+                  </span>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px", minWidth: "240px" }}>
+                <Link
+                  href="/contact"
+                  className="btn btn-primary btn-lg"
+                  style={{ textAlign: "center", padding: "14px 24px", fontWeight: 700, fontSize: "0.92rem" }}
+                >
+                  Contact Us to Add Society →
+                </Link>
+                <Link
+                  href="/register"
+                  className="btn btn-outline btn-sm"
+                  style={{ textAlign: "center", fontSize: "0.82rem" }}
+                >
+                  Resident of Enrolled Society? Register
+                </Link>
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* CTA Callout */}
         <section className="cta-section">
           <div className="container text-center">
             <h2>Ready to Make Your Society Carbon Neutral?</h2>
             <p>
-              Register your residential association, schedule a structural audit, and get automated recommendations
-              from green vendors.
+              Contact our onboarding desk to set up your residential association, schedule a structural audit, or join as a verified eco-contractor.
             </p>
-            <div className="cta-buttons">
-              <Link href="/register" className="btn btn-primary btn-lg">
-                Register Society
+            <div className="cta-buttons" style={{ display: "flex", gap: "14px", justifyContent: "center", flexWrap: "wrap" }}>
+              <Link href="/contact" className="btn btn-primary btn-lg">
+                Onboard / Add Your Society
+              </Link>
+              <Link href="/login" className="btn btn-secondary btn-lg">
+                Society Member Sign In
               </Link>
               <Link href="/portal" className="btn btn-outline btn-lg">
                 Join as Eco-Vendor or Builder
@@ -1292,7 +1379,7 @@ export default function Home() {
       <footer className="footer">
         <div className="container footer-container">
           <div className="footer-brand">
-            <a href="#" className="logo">
+            <Link href="/" className="logo">
               <svg
                 className="logo-icon"
                 width="24"
@@ -1309,7 +1396,7 @@ export default function Home() {
               <span>
                 EcoSociety<span className="logo-highlight">AI</span>
               </span>
-            </a>
+            </Link>
             <p className="brand-tagline">Empowering residential structures for a sustainable, net-zero future.</p>
           </div>
           <div className="footer-links-group">
@@ -1317,43 +1404,26 @@ export default function Home() {
               <h6>Platform</h6>
               <a href="#features">Features</a>
               <a href="#calculator">Savings Calculator</a>
-              <a href="#dashboard">Admin Demo</a>
+              <Link href="/contact" style={{ color: "var(--primary)", fontWeight: 600 }}>Onboard Society (Contact Us)</Link>
               <Link href="/marketplace">All Marketplace</Link>
             </div>
             <div className="footer-links-col">
               <h6>Resources</h6>
-              <a href="#">Documentation</a>
-              <a href="#">Carbon Standards</a>
-              <a href="#">Support Hub</a>
-              <a href="#">API Access</a>
+              <Link href="/portal">Vendors &amp; Builders</Link>
+              <Link href="/contact">Support &amp; Helpline</Link>
+              <Link href="/login">Society Sign In</Link>
+              <Link href="/register">Resident Register</Link>
             </div>
             <div className="footer-links-col">
-              <h6>Company</h6>
-              <a href="#">About Us</a>
-              <a href="#">Press Kit</a>
-              <a href="#">Privacy Policy</a>
-              <a href="#">Terms of Use</a>
+              <h6>Direct Contact</h6>
+              <span style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>onboarding@ecosociety.ai</span>
+              <span style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>+91 (020) 2749-8800</span>
+              <span style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>Baner, Pune, MH 411045</span>
             </div>
           </div>
         </div>
         <div className="container footer-bottom">
           <p>&copy; 2026 EcoSocietyAI. Designed for housing society sustainability. All rights reserved.</p>
-          <div className="footer-socials">
-            <a href="#" aria-label="Twitter">
-              <svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24">
-                <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-              </svg>
-            </a>
-            <a href="#" aria-label="GitHub">
-              <svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24">
-                <path
-                  fillRule="evenodd"
-                  clipRule="evenodd"
-                  d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.865 8.166 6.839 9.489.5.092.682-.217.682-.482 0-.237-.008-.866-.013-1.7-2.782.603-3.369-1.34-3.369-1.34-.454-1.156-1.11-1.464-1.11-1.464-.908-.62.069-.608.069-.608 1.003.07 1.531 1.03 1.531 1.03.892 1.529 2.341 1.087 2.91.831.092-.646.35-1.086.636-1.336-2.22-.253-4.555-1.11-4.555-4.943 0-1.091.39-1.984 1.029-2.683-.103-.253-.446-1.27.098-2.647 0 0 .84-.269 2.75 1.025A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.294 2.747-1.025 2.747-1.025.546 1.377.203 2.394.1 2.647.64.699 1.028 1.592 1.028 2.683 0 3.842-2.339 4.687-4.566 4.935.359.309.678.919.678 1.852 0 1.336-.012 2.415-.012 2.743 0 .267.18.579.688.481C19.137 20.162 22 16.418 22 12c0-5.523-4.477-10-10-10z"
-                />
-              </svg>
-            </a>
-          </div>
         </div>
       </footer>
     </>
